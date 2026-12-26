@@ -25,7 +25,7 @@ from typing import Union
 import numpy as np
 import torch
 from graph_tool import Graph, GraphView, VertexPropertyMap
-from graph_tool.topology import kcore_decomposition, label_largest_component
+from graph_tool.structure import kcore_decomposition, label_largest_component
 from scipy.integrate import simpson
 from torch_geometric import seed_everything
 from tqdm.auto import tqdm
@@ -325,10 +325,12 @@ def test(args, model, early_stopping_dict: dict = None, networks_provider=None, 
 
         best_dismantling = removals[-1]
 
-    r_auc = simpson(list(r.lcc_size for r in removals), dx=1)
-    rem_num = best_dismantling.removal_num
-    # rem_num = len(removals)
-    min_lcc_size = best_dismantling.lcc_size
+        r_auc = simpson(list(r.lcc_size for r in removals), dx=1)
+        rem_num = best_dismantling.removal_num
+        # rem_num = len(removals)
+        min_lcc_size = best_dismantling.lcc_size
+
+        if 0 <= min_lcc_size <= stop_condition:
             # logger.debug("UPDATING EARLY STOPPING VALUES")
 
             default_value = early_stopping_dict.get(filename, {

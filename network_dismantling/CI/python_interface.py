@@ -1,12 +1,12 @@
 import logging
-from pathlib import Path
 
+import numpy as np
 from graph_tool import Graph
 
-from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
-
-_CI_DIR = Path(__file__).resolve().parent
+from network_dismantling.common.core import collective_influence, to_core_graph
+from network_dismantling.common.dismantlers import dismantler_wrapper
+from network_dismantling.common.reinsertion import removal_scores
 
 
 @dismantling_method(
@@ -21,98 +21,25 @@ def CollectiveInfluence(network: Graph,
                         l: int,
                         stop_condition: int,
                         logger: logging.Logger = logging.getLogger("dummy"),
-                        **kwargs):
+                        **kwargs) -> np.ndarray:
+    """Collective Influence, with the reinsertion of its authors.
+
+    The algorithm is in ``src/core/collective_influence.cpp``. It gives the same removals as the
+    original code.
+
+    Args:
+        network: The network.
+        l: Radius of the ball around each node.
+        stop_condition: Target size of the LCC.
+        logger: Logger instance.
+
+    Returns:
+        The scores of the vertices: the highest is removed first, 0 is not removed.
     """
-    Implements interface to Collective Influence.
-    This function merges the GetSolution and EvaluateSolution functions.
-    Note that the default parameters are the same as provided in the author's code.
+    removed = collective_influence(to_core_graph(network), l, stop_condition)
+    logger.debug(f"Collective Influence chose {len(removed)} nodes")
 
-    :param network:
-    :param l:
-    :param stop_condition:
-    :param logger:
-    :param kwargs:
-    :return:
-    """
-
-    import numpy as np
-
-    from operator import itemgetter
-    from subprocess import run, CalledProcessError
-    from tempfile import NamedTemporaryFile
-
-    from graph_tool.all import remove_parallel_edges, remove_self_loops
-
-    from network_dismantling.common.logging.pipe import LogPipe
-
-    cd_cmd = f"cd {_CI_DIR} && "
-
-    remove_parallel_edges(network)
-    remove_self_loops(network)
-
-    # Map static node ids to contiguous 1-based ids (required by CI binary)
-    static_id = network.vertex_properties["static_id"]
-    node_id_mapping = {n: i for i, n in enumerate(static_id.a, start=1)}
-    reverse_node_id_mapping = {v: k for k, v in node_id_mapping.items()}
-
-    nodes = []
-
-    with (
-        NamedTemporaryFile("w+", suffix=".ci_net") as network_f,
-        NamedTemporaryFile("r+", suffix=".ci_out") as output_f,
-        LogPipe(logger=logger, level=logging.INFO) as stdout_pipe,
-        LogPipe(logger=logger, level=logging.ERROR) as stderr_pipe,
-    ):
-        # Write adjacency list
-        for node, node_id in network.iter_vertices(
-                vprops=[network.vp["static_id"]]
-        ):
-            node_id = node_id_mapping[node_id]
-            network_f.write(f"{node_id}")
-
-            for out_neighbor, out_neighbor_id in sorted(
-                    network.iter_out_neighbors(node, vprops=[network.vp["static_id"]]),
-                    key=itemgetter(1),
-            ):
-                out_neighbor_id = node_id_mapping[out_neighbor_id]
-                network_f.write(f" {out_neighbor_id}")
-
-            network_f.write("\n")
-
-        network_f.flush()
-
-        cmds = [
-            "make clean",
-            "make",
-            f"./CI {network_f.name} {l} {stop_condition} {output_f.name}",
-        ]
-
-        for cmd in cmds:
-            try:
-                logger.debug(f"Running: {cd_cmd + cmd}")
-                run(
-                    cd_cmd + cmd,
-                    shell=True,
-                    stdout=stdout_pipe,
-                    stderr=stderr_pipe,
-                    text=True,
-                    check=True,
-                )
-            except CalledProcessError as e:
-                raise RuntimeError(f"CI binary failed on cmd '{cmd}': {e}") from e
-
-        # Read output
-        output_f.seek(0)
-        for line in output_f:
-            _, node = line.strip().split(" ")
-            node = reverse_node_id_mapping[int(node)]
-            nodes.append(node)
-
-    output = np.zeros(network.num_vertices())
-    for n, p in zip(nodes, list(reversed(range(1, len(nodes) + 1)))):
-        output[n] = p
-
-    return output
+    return removal_scores(network, removed, reinserted=[], order="original")
 
 
 for l, plot_color in [(1, "#eb6434"), (2, "#d62728"), (3, "#eb3434")]:

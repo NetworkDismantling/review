@@ -73,13 +73,12 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 ## C++ Integration Patterns
 
-- **Subprocess pattern** (CoreHD, CI, EI, EGND, Decycler): writes graph to temp file → invokes compiled binary → reads result from temp file. Compilation triggered on-the-fly via CMake (or `make` for legacy algorithms). Use `logging` module and `LogPipe` (never `print()`) for subprocess output. For temporary files, use `tempfile.NamedTemporaryFile` with `delete=False` (Windows compatibility) and ensure cleanup.
+- **Subprocess pattern** (CoreHD, EI, EGND, Decycler: to be ported): writes graph to temp file → invokes compiled binary → reads result from temp file. Compilation triggered on-the-fly via CMake (or `make` for legacy algorithms). Use `logging` module and `LogPipe` (never `print()`) for subprocess output. For temporary files, use `tempfile.NamedTemporaryFile` with `delete=False` (Windows compatibility) and ensure cleanup.
 - **Compiled core** (`src/core/`, nanobind): `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time) `lcc_threshold_dismantler` (whole sequence in one call), its version that removes the cycles first (CoreGDM), the greedy reinsertion, and the best attacks to small networks (bit sets). Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
 - **Dismantlers**: `threshold_dismantler` removes the nodes in the given order, `lcc_threshold_dismantler` skips those outside the LCC. The choice belongs to each method, as its authors defined it: do not change it to compare the methods. Both exist for orders known in advance (`common/static_dismantlers.py`) and computed step by step (`common/dismantlers.py`).
-- **Compiled extension — reinsertion** (`greedy_reinsertion/`): CMake → `libreinsertion_gt.so` (graph-tool Boost.Python module) + `reinsertion` subprocess binary. Two targets in one `CMakeLists.txt`. The graph-tool extension operates in-process on `graph_tool.Graph` objects; the binary is the fallback.
-- **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, listed in the root `CMakeLists.txt`. Requires extensive testing against the current results: behavior must not change (unless fixing bugs).
+- **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, listed in the root `CMakeLists.txt`. Requires extensive testing against the current results: behavior must not change (unless fixing bugs). Collective Influence is the model to follow: one file in `src/core/` that returns the order of removal, `removal_scores` in the interface, and tests with the output of the original program (see `tests/test_collective_influence.py`). Keep the license and the citation in the folder of the method.
 - **Node indexing**: Python is 0-indexed; many C++ extensions use 1-indexed — watch for `+1`/`-1` at boundaries.
-- The root `CMakeLists.txt` compiles the core and `greedy_reinsertion/`. The algorithms with a Makefile are still compiled at the first use.
+- The root `CMakeLists.txt` compiles the core. The algorithms with a Makefile are still compiled at the first use.
 - `graph-tool` integration: the libraries is written in C++ and exposes a Python interface via Boost.Python. For C++ extensions that use `graph-tool`, the recommended approach is to compile them as Boost.Python modules that can be imported directly in Python (like `libreinsertion_gt.so`), rather than using subprocesses. This allows direct manipulation of `graph_tool.Graph` objects without serialization overhead. If subprocesses are necessary (e.g., for legacy code), ensure that the graph is written to disk in a format that preserves all necessary properties (e.g., using `graph_tool.save_graph()`) and read back correctly.
 
 ## Known Issues & Workarounds
@@ -89,14 +88,12 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **`OMP_NUM_THREADS`**: currently commented out in `dismantler.py` — may need re-enabling for reproducibility on multi-core systems.
 - **Multiprocessing**: uses `spawn` start method (required for CUDA compatibility). Uses `deadpool.Deadpool` if available, else `ProcessPoolExecutor`.
 - **FINDER**: requires TensorFlow 1.15 (no longer available in modern environments). Integration pending; may require rewrite to TF2/PyTorch.
-- **Reinsertion subprocess sort bug**: the `reinsertion` binary's `sort_nodes_by_degree` function has off-by-one errors (`degree(i+1, g)` and `W[nodes[i]-1]`) because the BGL graph with `vecS` is 0-indexed. Affects sort ORDER only (strategy ≠ 0), not the SET of selected nodes. The graph-tool C++ extension (`libreinsertion_gt.so`) does NOT have this bug.
 
 ## Future Directions
 
 - **Bond percolation (edge dismantling)**: current framework supports site percolation (node removal) only. `edge_dismantling/` (CoreHS, eGDM, heuristics) is WIP for bond percolation support. `common/from_node_to_edge.py` provides the transformation decorator.
 - **C++ extension migration**: replace the subprocess-based C++ integrations with nanobind modules, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
 - **FINDER modernization**: port from TensorFlow 1.15 to a supported framework.
-- **Reinsertion subprocess bug fix**: fix the `sort_nodes_by_degree` off-by-one in `greedy_reinsertion/reinsertion.cpp` (use `degree(i, g)` and `W[nodes[i]]`). Requires regression tests.
 - **Legacy reinsertion cleanup**: the old per-algorithm `reinsertion/` folders (GDM, multiscale, vertex) and their `reinsert.py` wrappers are now dead code — all algorithms import from `greedy_reinsertion/`. These folders can be removed once confirmed unused.
 
 ## Documentation Policy

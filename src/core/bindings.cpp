@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "attacks.hpp"
+#include "collective_influence.hpp"
 #include "components.hpp"
 #include "dismantlers.hpp"
 #include "graph.hpp"
@@ -167,6 +168,21 @@ NB_MODULE(_core, m) {
         "Stop when the largest component is not larger than stop_condition. If more nodes have the\n"
         "same score, except for the rounding error, the first is removed. Return the removed nodes,\n"
         "in order. They do not depend on num_threads.");
+
+    m.def(
+        "collective_influence",
+        [](const ndbench::Graph& graph, int l, std::int64_t stop_condition) {
+            std::vector<std::int64_t> removed;
+            {
+                nb::gil_scoped_release release;
+                removed = ndbench::collective_influence(graph, l, stop_condition);
+            }
+            return to_numpy(std::move(removed));
+        },
+        "graph"_a, "l"_a, "stop_condition"_a,
+        "Collective Influence of Morone et al., with its reinsertion. l is the radius of the ball.\n\n"
+        "Return the nodes to remove, in order. The size of the largest component may be not larger\n"
+        "than stop_condition before the last one, because of the order given by the reinsertion.");
 
     m.def(
         "best_attacks",

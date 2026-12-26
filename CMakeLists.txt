@@ -12,10 +12,12 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 find_package(Python 3.14 REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(nanobind CONFIG REQUIRED)
 
-# Core: graph, incremental components, dismantlers, node metrics, reinsertion and brute force
+# Core: graph, incremental components, dismantlers, node metrics, reinsertion, brute force and the
+# algorithms already ported from the original implementations
 nanobind_add_module(_core NB_STATIC
     src/core/attacks.cpp
     src/core/bindings.cpp
+    src/core/collective_influence.cpp
     src/core/components.cpp
     src/core/dismantlers.cpp
     src/core/forest.cpp

@@ -41,6 +41,11 @@
 - They are compiled. Only the component of the removed node is scored again, starting from the previous scores.
 - Nodes whose scores only differ by the rounding error are tied, and the first is removed. The result does not depend on the number of threads.
 
+## Collective Influence
+
+- Collective Influence (CI) is in the compiled core, and no longer a separate program that is built at every run. The removals are the same as those of the original C code, ties included.
+- It is faster, most of all with large `l`: only the nodes within `l / 2` of the removed one are visited again.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.

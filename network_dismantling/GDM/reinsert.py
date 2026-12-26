@@ -159,16 +159,21 @@ def reinsert(
             assert num_removals > 0
 
             output_fd.seek(0)
-            for i, line in enumerate(output_fd.readlines(), start=0):
+            for line in output_fd.readlines():
                 node = int(line.strip())
                 # node -= 1
 
                 nodes.append(node)
 
-                output[node] = num_removals - i
+    # The reinsertion program sorts the nodes by degree. GDM and CoreGDM remove them in the order
+    # given by the model instead, as in the results of the review.
+    kept_nodes = set(nodes)
+    kept_removals = [node for node in removals if node in kept_nodes]
 
-                if output[node] <= 0:
-                    raise RuntimeError(f"Node {node} was not removed: {output[node]}")
+    assert len(kept_removals) == num_removals
+
+    for i, node in enumerate(kept_removals):
+        output[node] = num_removals - i
 
     logger.debug("Reinsertion algorithm finished")
     logger.debug(f"Original number of removals: {len(removals)}")

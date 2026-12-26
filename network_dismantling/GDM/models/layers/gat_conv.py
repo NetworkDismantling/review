@@ -7,9 +7,8 @@ from torch.nn import Parameter, Linear
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.inits import glorot, zeros
 from torch_geometric.typing import (OptPairTensor, Adj, Size, NoneType,
-                                    OptTensor)
+                                    OptTensor, SparseTensor, torch_sparse)
 from torch_geometric.utils import remove_self_loops, add_self_loops, softmax
-from torch_sparse import SparseTensor, set_diag
 
 
 class GATConv(MessagePassing):
@@ -149,13 +148,16 @@ class GATConv(MessagePassing):
                 edge_index, _ = remove_self_loops(edge_index)
                 edge_index, _ = add_self_loops(edge_index, num_nodes=num_nodes)
             elif isinstance(edge_index, SparseTensor):
-                edge_index = set_diag(edge_index)
+                edge_index = torch_sparse.set_diag(edge_index)
 
-        # # propagate_type: (x: OptPairTensor, alpha: OptPairTensor)
-        # propagate_type: (x: PairTensor, alpha: OptPairTensor)
+        # Each quantity is passed on its own, not as a (left, right) tuple: since version 2.5 PyG
+        # reads `_j` from the first item and `_i` from the second whatever `flow` is, which
+        # silently swaps `att_l` and `att_r` with respect to the published weights.
+        # propagate_type: (x: Tensor, alpha_l: Tensor, alpha_r: Tensor)
         out = self.propagate(edge_index,
-                             x=(x_l, x_r),
-                             alpha=(alpha_l, alpha_r),
+                             x=x_r,
+                             alpha_l=alpha_l,
+                             alpha_r=alpha_r,
                              size=size,
                              )
 
@@ -179,7 +181,7 @@ class GATConv(MessagePassing):
         else:
             return out
 
-    def message(self, x_j: Tensor, alpha_j: Tensor, alpha_i: OptTensor,
+    def message(self, x_j: Tensor, alpha_r_j: Tensor, alpha_l_i: Tensor,
                 index: Tensor, ptr: OptTensor,
                 size_i: Optional[int],
                 # edge_index: Tensor,
@@ -189,7 +191,7 @@ class GATConv(MessagePassing):
         # print("EDGE INDEX", edge_index.tolist(), edge_index.shape)
         #
         # print("DIFF", index - edge_index[0])
-        alpha = alpha_j if alpha_i is None else alpha_j + alpha_i
+        alpha = alpha_r_j + alpha_l_i
         alpha = F.leaky_relu(alpha, self.negative_slope)
         # alpha = softmax(alpha, edge_index[0], ptr, size_i)
         alpha = softmax(alpha, edge_index_j, ptr, size_i)

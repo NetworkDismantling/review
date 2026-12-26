@@ -163,6 +163,8 @@ Should you experience any issues with the installation, please refer to the resp
 
 NOTE: the models were updated to be compatible with PyG > 1.1.2, however they might provide slightly different results than the original implementation.
 
+The results of the review were obtained in 2023 with PyG 2.3 and are not affected by later changes to PyG or to this repository. The current code gives the same GDM and CoreGDM results with PyG >= 2.5 as well. If you ran them from an earlier version of this repository, either with PyG >= 2.5 or with reinsertion (GDM + R, CoreGDM + R), please update and run them again.
+
 #### FINDER
 
 ```bash

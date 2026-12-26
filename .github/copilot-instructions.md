@@ -26,10 +26,12 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **Graphs**: always `graph_tool.Graph`, undirected, with `vertex_properties["static_id"]` (int, original index) and `graph_properties["filename"]`. Directed graphs are auto-converted with a warning.
 - **Removal**: frozen `dataclass` with slots (`removal_num`, `node_id`, `prediction`, `lcc_size`, `slcc_size`). Values are **absolute counts**, not fractions.
 - **Storage**: `common/storage/run_store.py`. A `RunStore` is a directory of immutable Parquet parts published atomically, safe for concurrent writers; `compact()` merges the small ones. `common/storage/run_identity.py` defines the run ID (network hash, method, parameters, threshold, reinsertion, seed) and the provenance. `dismantler.py` writes to it (default `results/runs/`, ignored by git). Never put results inside the package.
-- **Reading the results**: `read_run_frame()` (`common/storage/run_frame.py`) gives the runs of a `RunStore` with the columns of the legacy DataFrames. `df_reader()` uses it when the path is a directory, so plots and tables read both formats.
-- **Legacy storage**: `ParquetDataFrameWriter` (`common/storage/pandas/parquet.py`), still used by GDM, CoreGDM and `heuristics/dismantler.py`; to be replaced by `RunStore`. The `removals` column is `list<struct<…>>`, NOT JSON strings. Use it only as a context manager, not with the deprecated `start_df_writer` or manual `.start()` / `.close()`.
+- **Reading the results**: `read_run_frame()` (`common/storage/run_frame.py`) gives the runs of one or more `RunStore` as a DataFrame, and chooses the best candidate of the grids. Plots and tables use it, then `check_threshold()`: runs with different thresholds cannot be compared.
+- **Old results**: `python -m network_dismantling.utils.import_results` copies the CSV and Parquet files of the previous versions in a `RunStore`, after removing the nodes again to check the LCC sizes. No other code reads those files.
 - **Variants** (`registry.py`): what is run and stored is a `MethodVariant`, i.e. a method, the value of its parameters and an optional reinsertion with its own. The decorators declare the grid (`parameters={"l": [1, 2, 3]}`): one run for each combination, never "the best" (that is a query on the results). Text form: `CollectiveInfluence:l=2`, `GND+smallest_component:order=degree`. `method.add_variant("GNDR", ...)` gives a variant a name, labels and colour; it does not change its identity.
 - **Reinsertion**: `@reinsertion_method` functions only choose which nodes to put back; `common/reinsertion.py` then orders the nodes left (parameter `order`). They start from the stored run of the method without reinsertion. `greedy_reinsertion/` has the three criteria R1, R2 and R3, compiled in `src/core/reinsertion.cpp`. Do not write reinsertions inside the interface of a method.
+
+- **GDM and CoreGDM** (`GDM/`, `CoreGDM/`): the published models are the values of the parameter `model`, and `best_of="model"` in the decorator makes the result the best one for each network. All the candidates are stored. `GDM/inference.py` only computes the scores; `GDM/dataset_generator.py` (training targets, compiled brute force) and `GDM/train.py` create new models. `GDM_MODELS_FOLDER` replaces the folder of the weights: the run ID contains the architecture only, hence other weights need another store.
 
 ## Environment & Setup
 
@@ -53,7 +55,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **pandas ≥ 2.0 required**: use `pd.concat([df, new])` instead of the removed `df.append()`.
 - **When uncertain on architectural or data decisions, ask for clarification before implementing** — do not guess on design choices that affect correctness or interoperability.
 - **Information integrity**: never fabricate numbers, benchmark results, or code behavior. Every quantitative claim must come from the actual code, data, or an explicit user statement. If unsure, flag with a placeholder and ask.
-- **Deprecation decorator**: use `@deprecated` from `network_dismantling.common.deprecation` (Python 3.13+ native with fallback for older versions).
+- **Deprecation decorator**: use `warnings.deprecated` of the standard library.
 - **Logging**: use the `logging` module for all output, never `print()`. For subprocesses, use `LogPipe` to capture stdout/stderr.
 - **File placement**: new modules should be placed in the most specific existing package (e.g., `common/`, `utils/`) or a new subpackage if warranted. Avoid creating new top-level packages unless necessary. Also avoid placing general utilities in non-general packages (e.g., don't put a general CSV→Parquet converter in `GDM/`). Chose carefully between `common/` (for code shared across multiple algorithms) and `utils/` (for standalone scripts/utilities that are not imported by the main codebase).
 
@@ -64,19 +66,15 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - Use `tempfile.TemporaryDirectory` for file-based tests.
 - Test naming: `test_<module>_<behavior>.py`. `tests/test_dismantlers.py` checks the dismantlers against an independent reference on varied graph topologies (disconnected, complete, star, random): follow the same pattern for compiled code.
 
-## Storage Migration (In Progress)
+## Old Result Files
 
-- **CSV → Parquet → `RunStore`**: `dismantler.py` uses `RunStore`; GDM and CoreGDM still use the single Parquet files. There is no importer of the old results yet. CSV reader exists as legacy (`common/storage/pandas/csv.py`).
-- Migration utilities in `network_dismantling/utils/`: `migrate_to_parquet.py` for converting old CSV files to Parquet.
-- DataFrame columns: `network`, `network_size`, `heuristic`, `slcc_peak_at`, `lcc_size_at_peak`, `slcc_size_at_peak`, `removals`, `static`, `r_auc`, `rem_num`, `prediction_time`, `dismantle_time`, `threshold`.
-- Removals schema: `list<struct<removal_num:uint32, id:uint32, prediction:float32, lcc_size:uint32, slcc_size:uint32>>`.
-- **`idx` and `file` columns**: synthetic, added at read-time by `read_without_columns()` for internal tracking. They must NOT be written to Parquet or leaked into the output schema. Always drop them before writing.
-- **Old format compatibility**: legacy CSV stored `lcc_size / network_size` (fraction) instead of absolute `lcc_size`. The `network_size` column was stored separately. New format stores absolute counts; a mapping `network → network_size` is needed for old-format conversion.
+- They only have the name of the network, and the LCC as a fraction (CSV) or as a count (Parquet): `utils/import_results.py` handles both. New formats must not be added elsewhere.
+- An imported run has the same ID as a new one with the same method, parameters and network, hence it is not repeated in the same store. Use separate stores to compare old and new results. The models that were not saved are stored as `model=unknown`.
 
 ## C++ Integration Patterns
 
 - **Subprocess pattern** (CoreHD, CI, EI, EGND, Decycler): writes graph to temp file → invokes compiled binary → reads result from temp file. Compilation triggered on-the-fly via CMake (or `make` for legacy algorithms). Use `logging` module and `LogPipe` (never `print()`) for subprocess output. For temporary files, use `tempfile.NamedTemporaryFile` with `delete=False` (Windows compatibility) and ensure cleanup.
-- **Compiled core** (`src/core/`, nanobind): `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time) and `lcc_threshold_dismantler` (whole sequence in one call). Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
+- **Compiled core** (`src/core/`, nanobind): `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time) `lcc_threshold_dismantler` (whole sequence in one call), its version that removes the cycles first (CoreGDM), the greedy reinsertion, and the best attacks to small networks (bit sets). Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
 - **Dismantlers**: `threshold_dismantler` removes the nodes in the given order, `lcc_threshold_dismantler` skips those outside the LCC. The choice belongs to each method, as its authors defined it: do not change it to compare the methods. Both exist for orders known in advance (`common/static_dismantlers.py`) and computed step by step (`common/dismantlers.py`).
 - **Compiled extension — reinsertion** (`greedy_reinsertion/`): CMake → `libreinsertion_gt.so` (graph-tool Boost.Python module) + `reinsertion` subprocess binary. Two targets in one `CMakeLists.txt`. The graph-tool extension operates in-process on `graph_tool.Graph` objects; the binary is the fallback.
 - **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, listed in the root `CMakeLists.txt`. Requires extensive testing against the current results: behavior must not change (unless fixing bugs).
@@ -97,8 +95,6 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 - **Bond percolation (edge dismantling)**: current framework supports site percolation (node removal) only. `edge_dismantling/` (CoreHS, eGDM, heuristics) is WIP for bond percolation support. `common/from_node_to_edge.py` provides the transformation decorator.
 - **C++ extension migration**: replace the subprocess-based C++ integrations with nanobind modules, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
-- **Storage migration completion**: move GDM, CoreGDM and `heuristics/dismantler.py` to `RunStore`, with grids in `results/grids/<method>/<experiment>/`, and import the old results.
-- **Old storage format conversion**: build a converter for legacy CSV files where LCC was stored as fraction (`lcc_size / network_size`) to new absolute-count format.
 - **FINDER modernization**: port from TensorFlow 1.15 to a supported framework.
 - **Reinsertion subprocess bug fix**: fix the `sort_nodes_by_degree` off-by-one in `greedy_reinsertion/reinsertion.cpp` (use `degree(i, g)` and `W[nodes[i]]`). Requires regression tests.
 - **Legacy reinsertion cleanup**: the old per-algorithm `reinsertion/` folders (GDM, multiscale, vertex) and their `reinsert.py` wrappers are now dead code — all algorithms import from `greedy_reinsertion/`. These folders can be removed once confirmed unused.
@@ -121,7 +117,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 | Metrics of a removal sequence | `network_dismantling/common/evaluation.py` |
 | Removal dataclass | `network_dismantling/common/removal.py` |
 | Results storage | `network_dismantling/common/storage/run_store.py`, `run_identity.py`, `run_frame.py` |
-| Legacy Parquet storage | `network_dismantling/common/storage/pandas/parquet.py` |
+| Importer of the old results | `network_dismantling/utils/import_results.py` |
 | Graph loading | `network_dismantling/common/loaders.py`, `common/dataset_providers.py` |
 | Compiled core | `src/core/`, `network_dismantling/common/core.py` |
 | Greedy reinsertion (canonical) | `network_dismantling/greedy_reinsertion/` |
@@ -129,8 +125,6 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 | Heuristics (auto-registered) | `network_dismantling/heuristics/python_interface.py` |
 | Heuristic scoring functions | `network_dismantling/heuristics/sorters.py` |
 | Node→edge transform | `network_dismantling/common/from_node_to_edge.py` |
-| Deprecation decorator | `network_dismantling/common/deprecation.py` |
-| Migration tool (CSV→Parquet) | `network_dismantling/utils/migrate_to_parquet.py` |
 | Dataset files | `dataset/` |
 | Tests | `tests/` |
 | Plot/table scripts | `network_dismantling/plot.py`, `table_output*.py` |

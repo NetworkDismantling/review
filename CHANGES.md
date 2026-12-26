@@ -39,6 +39,11 @@
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.
 - GDM+R and CoreGDM+R keep the order chosen by the model, as in the 2023 results. Since June 2024 the nodes were sorted by degree.
+- They are computed like those of any other method, in about ten seconds for each model on the networks with a million nodes. The removals do not change, except among equally good nodes.
+- All the models are saved, and the best for each network is chosen when the results are read. The reinsertion is applied to every model, and no longer to the best 15 only: GDM+R and CoreGDM+R can only be equal or better.
+- The models are chosen with `GDM:model=...`, and `GDM_MODELS_FOLDER` sets another folder for the weights.
+- The prediction time includes the features of the nodes.
+- `GDM/dataset_generator.py` and `GDM/train.py` compute the training targets and train the models. The brute force is compiled, and gives the published targets. `brute_force/` was removed.
 
 ## Results of Explosive Immunization
 
@@ -50,31 +55,18 @@
 - Runs are identified by the content of the network, the method with its parameters and reinsertion, and the threshold. Networks with the same name are no longer mixed up.
 - Every run stores the versions of the software used and, for the reinsertion, the run it started from.
 - A method that fails does not stop the others. The exit code is 1 if any method failed.
-- If GDM finds more than one equally good run, only the first is stored.
-- `plot.py` and `table_output*.py` read the results directory as well as the previous Parquet files.
-- GDM and CoreGDM still save their grids in the previous format.
+- `plot.py` and `table_output*.py` read the results directory only.
+- `python -m network_dismantling.utils.import_results` imports the CSV and Parquet files of the previous versions, after checking the size of the LCC at each removal.
+
+### Removed
+- The storage in single CSV and Parquet files (`common/storage/pandas/`, `common/df_helpers.py`) and `utils/migrate_to_parquet.py`, replaced by the importer.
+- `heuristics/dismantler.py`: the heuristics are in `dismantler.py`. Computing them again after each removal is not available for now.
+- The early stopping of the step-by-step dismantlers, and other unused helpers. `dill` is no longer needed.
 
 ### Bug Fixes
 - Interrupted executions can be resumed: runs without removals no longer stop the program.
 - `table_output.py` no longer fails when a label is renamed (e.g. Degree).
-
-## Storage Migration: CSV → Parquet
-
-### Parquet as Primary Storage
-- `ParquetDataFrameWriter` (context manager) replaces `start_df_writer` (deprecated).
-- `removals` column stored as `list<struct<...>>` (efficient columnar format), not JSON strings.
-- Values (`lcc_size`, `slcc_size`) are absolute counts, not fractions.
-- Supports within-session incremental append and cross-session append.
-- Compression: Snappy.
-
-### Bug Fixes
-- Fixed `expected_columns` list mutation in `df_reader()` (adding `idx`/`file` in-place corrupted the caller's list).
-- Fixed `ffrom` syntax error in `table_output_lfr.py`.
-- Replaced `df.append()` (removed in pandas 2.0) with `pd.concat()` in `table_output.py`, `table_output_synth.py`.
-- Fixed `itemgetter("id")` on tuple (should be `itemgetter(1)`) in `reorder_heuristics()`.
-- Removed dead `literal_eval` import from `plot.py`.
-- Migrated all `start_df_writer` usages to `ParquetDataFrameWriter` (GDM, CoreGDM, tests).
-
-### Documentation Consolidation
-- Removed redundant `utils/CROSS_SESSION_APPEND.md` and `utils/PARQUET_STRUCT_VERIFICATION.md` (content merged into `copilot-instructions.md`).
-- Translated `CHANGES.md` to English.
+- `plot.py -sf` limits the number of curves.
+- The average damage (`average_dmg`) divides the size of the LCC by that of the network.
+- Plots and tables refuse to mix runs with different thresholds.
+- Fixed the `ffrom` syntax error in `table_output_lfr.py`, and `df.append()` (removed in pandas 2.0) in the tables.

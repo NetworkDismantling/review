@@ -381,7 +381,7 @@ method_info = dict(
     citation=None,
     authors=None,
     source="https://github.com/NetworkScienceLab/CoreGDM/",
-    required_imports=["graph-tool", "torch-geometric", "torch", "torch-sparse"],
+    required_imports=["graph_tool", "torch_geometric", "torch"],
     # plot_color=None,
     # plot_marker=None,
 )

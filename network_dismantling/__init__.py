@@ -344,39 +344,49 @@ class DismantlingMethod:
         return child
 
 
-__all__ = []
+# Methods are registered when the module that defines them is imported.
+_DISCOVERY_NAMES = ("python_interface", "reinsertion_interface")
 
-# Auto-discover dismantling and reinsertion modules.
-# Any module named *.python_interface is imported, triggering @dismantling_method
-# decorators that register functions in the dismantling_methods dict.
-# Modules named *.reinsertion_interface are imported similarly for reinsertion methods.
-_DISCOVERY_SUFFIXES = (".python_interface", ".reinsertion_interface")
+# Interfaces that could not be imported, with the reason, by module name.
+unavailable_modules: dict[str, str] = {}
 
-for loader, module_name, is_pkg in pkgutil.walk_packages(__path__, prefix=__name__ + "."):
-    # Skip private modules (check the leaf component, not the fully-qualified name)
-    leaf = module_name.rsplit(".", 1)[-1]
-    if leaf.startswith("_"):
-        continue
 
-    if any(module_name.endswith(suffix) for suffix in _DISCOVERY_SUFFIXES):
-        human_module_name = module_name
-        for suffix in _DISCOVERY_SUFFIXES:
-            human_module_name = human_module_name.replace(suffix, "")
+def _discover_methods() -> list[str]:
+    """Import every ``python_interface`` and ``reinsertion_interface`` of the package.
 
-        _module = None
-        try:
-            _module = importlib.import_module(module_name)
-        except ModuleNotFoundError as e:
-            logger.warning(f"ModuleNotFoundError while importing {human_module_name}: {e}\n", exc_info=False)
-            continue
-        except Exception as e:
-            logger.warning(f"Exception: while importing {human_module_name}: {e}\n", exc_info=True)
+    Only direct sub-packages are searched, so that nothing else is imported as a side effect.
+    A missing third-party dependency just makes a method unavailable (e.g. torch outside the
+    ``gdl`` environment). Any other failure is a bug in that method: it is logged with its
+    traceback, and the other methods remain usable.
+
+    Returns:
+        The names of the imported modules.
+    """
+    imported = []
+    for package in pkgutil.iter_modules(__path__):
+        if not package.ispkg or package.name.startswith("_"):
             continue
 
-        if _module is not None:
-            __all__.append(module_name)
-            globals()[module_name] = _module
-        else:
-            logger.warning(f"Error importing {human_module_name}.")
+        for name in _DISCOVERY_NAMES:
+            module_name = f"{__name__}.{package.name}.{name}"
+            if not (Path(__path__[0]) / package.name / f"{name}.py").is_file():
+                continue
 
-__alldict__ = {k: globals()[k] for k in __all__}
+            try:
+                importlib.import_module(module_name)
+            except ModuleNotFoundError as e:
+                unavailable_modules[module_name] = str(e)
+                if e.name is None or e.name.split(".")[0] == __name__:
+                    logger.exception(f"{package.name} is broken: {e}")
+                else:
+                    logger.info(f"{package.name} is unavailable: it needs '{e.name}'")
+            except Exception as e:
+                unavailable_modules[module_name] = f"{type(e).__name__}: {e}"
+                logger.exception(f"{package.name} is broken: {e}")
+            else:
+                imported.append(module_name)
+
+    return imported
+
+
+_discovered_modules = _discover_methods()

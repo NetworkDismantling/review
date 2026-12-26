@@ -248,6 +248,20 @@ def lcc_threshold_dismantler(
 
             network.clear_vertex(v_gt)
 
+            # # Find the vertex in graph-tool and remove it
+            # # v_gt = network.vertex(v_i_static, use_index=True, add_missing=False)
+            # v_gt = gt.find_vertex(network, network.vertex_properties["static_id"], v_i_static)
+            # if len(v_gt) == 0:
+            #     raise ValueError(f"Vertex with static_id={v_i_static} not found!")
+            # elif len(v_gt) > 1:
+            #     raise ValueError(f"Multiple vertices with static_id={v_i_static} found!")
+            
+            # v_gt = v_gt[0]
+
+
+            # # Remove the vertex completely (not just clear edges) to match C++ behavior
+            # network.remove_vertex(v_gt, fast=False)
+
             i += 1
 
             # Compute connected component sizes
@@ -425,6 +439,8 @@ def dismantler_wrapper(
     """
     https://stackoverflow.com/questions/3888158/making-decorators-with-optional-arguments
     """
+
+    # TODO update to support new Removal and RemovalsList types
 
     if dynamic:
         # This will be SLOW. We use the python dismantler...

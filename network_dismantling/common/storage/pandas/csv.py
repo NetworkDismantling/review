@@ -11,6 +11,47 @@ import pandas as pd
 from network_dismantling.common.storage.pandas.base import BaseDataFrameWriter
 
 
+# def convert_numpy_to_python(df: pd.DataFrame) -> pd.DataFrame:
+#     """Convert numpy types to Python types in DataFrame (in place).
+    
+#     This is important for columns like 'removals' that contain lists of tuples,
+#     where numeric values might be numpy types (np.float64, np.int64) that should
+#     be stored as Python types (float, int) for proper serialization.
+    
+#     Args:
+#         df: Input DataFrame (modified in place).
+        
+#     Returns:
+#         The same DataFrame (for chaining).
+#     """
+#     for col in df.columns:
+#         # Check if column contains lists (likely 'removals' column)
+#         if df[col].dtype == object:
+#             # Try to convert elements that might contain numpy types
+#             def convert_item(item):
+#                 if isinstance(item, (list, tuple)):
+#                     # Recursively convert list/tuple elements
+#                     return type(item)(
+#                         convert_item(x) if isinstance(x, (list, tuple))
+#                         else x.item() if hasattr(x, 'item')  # numpy scalar to Python
+#                         else int(x) if isinstance(x, (np.integer, np.int64, np.int32))
+#                         else float(x) if isinstance(x, (np.floating, np.float64, np.float32))
+#                         else x
+#                         for x in item
+#                     )
+#                 elif hasattr(item, 'item'):  # numpy scalar
+#                     return item.item()
+#                 elif isinstance(item, (np.integer, np.int64, np.int32)):
+#                     return int(item)
+#                 elif isinstance(item, (np.floating, np.float64, np.float32)):
+#                     return float(item)
+#                 return item
+            
+#             df[col] = df[col].apply(convert_item)
+    
+#     return df
+
+
 def get_df_columns(file: Path):
     # Read column names from file
     cols = list(pd.read_csv(str(file), nrows=1))
@@ -295,6 +336,9 @@ def df_writer(queue: Queue,
             except KeyError as e:
                 logger.error(f"Error writing record {record} to {output_file}. "
                              f"Missing column(s): {e}")
+
+            # # Convert numpy types to Python types (important for 'removals' column)
+            # record = convert_numpy_to_python(record)
 
             record.to_csv(**kwargs)
 

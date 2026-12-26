@@ -27,8 +27,14 @@ folder = "network_dismantling/GDM/"
 cd_cmd = f"cd {folder} && "
 executable = "GDM"
 
-# output_folder = 'out/'
-output_folder = "network_dismantling/out/GDM/"
+# Main out folder (../../out/)
+main_folder = Path(__file__).parent.parent
+if (main_folder / "network_dismantling").is_dir():
+    raise RuntimeError(
+        f"Expected to find 'network_dismantling' folder in {main_folder}, but it was not found. Please check the path to the dismantler.py file."
+    )
+
+output_folder = main_folder / "out" / "GDM"
 dataframes_folder = "df/"
 # models_folder = 'models/'
 models_folder = "models_newpg/"

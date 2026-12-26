@@ -201,6 +201,13 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
                 infos = heuristic_df.loc[0, :]
 
                 removals = infos.pop("removals")
+                # Handle both CSV (string) and Parquet (already deserialized) formats
+                # if isinstance(removals, str):
+                #     removals = literal_eval(removals)
+                # elif hasattr(removals, 'tolist'):  # numpy array
+                #     removals = removals.tolist()
+                # else: already a list, use as-is
+                
                 num_removals = len(removals)
                 max_num_removals = max(max_num_removals, num_removals)
 

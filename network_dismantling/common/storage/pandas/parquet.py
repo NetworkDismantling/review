@@ -135,6 +135,19 @@ def convert_removals_from_struct(removals_list: Union[List[Dict], np.ndarray, No
     if removals_list is None or len(removals_list) == 0:
         return []
     
+    # # Convert list of dicts to list of tuples (values stay absolute)
+    # return [
+    #     (
+    #         int(r['removal_num']),
+    #         int(r['id']),
+    #         float(r['prediction']),
+    #         int(r['lcc_size']),       # absolute (no division)
+    #         int(r['slcc_size']),      # absolute (no division)
+    #     )
+    #     for r in removals_list
+    # ]
+
+    return [Removal.from_dict(r) for r in removals_list]
 
 
 def df_writer(queue: multiprocessing.Queue,
@@ -809,6 +822,19 @@ def read_without_columns(
         else:
             df[dtype_col] = df[dtype_col].astype(dtype)
 
+    # # Check that the removals column is not a list of dictionaries (indicates it was not converted to struct properly)
+    # if "removals" in df.columns:
+    #     if df["removals"].apply(lambda x: isinstance(x, list) and len(x) > 0 and isinstance(x[0], dict)).any():
+    #         raise ValueError(f"Removals column in file {file} contains list of dicts. This indicates a parsing error where the removals were not converted to struct format properly. Check your data loading code.")   
+        
+    #     # Check each entry is an actual struct with correct keys
+    #     if not isinstance(df["removals"].iloc[0], list):
+    #         raise ValueError(f"Removals column in file {file} is not in expected list format. Check your data loading code.")
+        
+    #     # Check it is a pa.list_(pa.struct(...)) format (should be list of dicts with correct keys)
+    #     expected_keys = {'removal_num', 'id', 'prediction', 'lcc_size', 'slcc_size'}
+    #     if df["removals"].apply(lambda x: isinstance(x, list) and len(x) > 0 and isinstance(x[0], dict) and not expected_keys.issubset(x[0].keys())).any():
+    #         raise ValueError(f"Removals column in file {file} contains list of dicts with incorrect keys. Expected keys: {expected_keys}. Check your data loading code.")
 
     return df
 

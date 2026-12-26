@@ -91,19 +91,17 @@ This library integrates and provides a common interface to the following algorit
     - PageRank
     - Random
 
-The package also includes the **greedy reinsertion** algorithm (proposed for [Min-Sum](https://github.com/abraunst/decycler/)), available as a standalone module in `network_dismantling/greedy_reinsertion/`.
-Two interchangeable back-ends are provided:
+The removals of any algorithm can be reduced with a **reinsertion**: some of the removed nodes are put back, one at a
+time, while the components remain smaller than the target. Three criteria are available for the choice of the node:
 
-- **Graph-tool C++ extension** (`libreinsertion_gt.so`): operates in-process on `graph_tool.Graph` objects — preferred.
-- **Subprocess binary** (`reinsertion`): writes to temp files and invokes the compiled binary — fallback.
+| Name | Short name | Node put back first | Proposed by |
+|---|---|---|---|
+| `smallest_component` | R1 | The one that ends up in the smallest component | [Braunstein et al. (2016)](https://doi.org/10.1073/pnas.1605083113) |
+| `fewest_components` | R2 | The one that joins the fewest components | [Morone et al. (2016)](https://doi.org/10.1038/srep30062) |
+| `smallest_lcc` | R3 | The one that gives the smallest LCC | [Mugisha and Zhou (2016)](https://doi.org/10.1103/PhysRevE.94.012305) |
 
-The public API auto-selects the best available back-end:
-
-```python
-from network_dismantling.greedy_reinsertion import reverse_greedy_reinsertion
-```
-
-All +R algorithm variants (GDM+R, CoreGDM+R, GND+R, Multiscale+R, VertexEntanglement+R) use this shared module.
+See [Parameters and reinsertion](#parameters-and-reinsertion) for their use. The +R versions of GND, GDM, CoreGDM,
+Network Entanglement and Vertex Entanglement use `smallest_component`.
 
 **If you use any of these algorithms, please also cite the original papers.
 See the [Citations file](CITATIONS.md) for more information.**
@@ -340,14 +338,15 @@ The script will run all the algorithms and save the results in Parquet format, b
 The folder contains the results of all the algorithms, and will be used by the plotting scripts.
 
 Each result is saved as soon as it is available. If the script is interrupted, run the same command again: the runs
-already in the folder are skipped. A run is identified by the content of the network, the algorithm and the threshold.
+already in the folder are skipped. A run is identified by the content of the network, the algorithm with its
+parameters and reinsertion, and the threshold.
 If any algorithm fails, the others still run, and the script ends with exit code 1.
 
 The parameters are as follows:
 
 - --location, -l: the folder containing the datasets in the GT/GraphML format.
-- --heuristics, -H: the dismantling algorithm(s) to run. See the [Algorithms](#algorithms) section for more
-  information.
+- --heuristics, -H: the dismantling algorithm(s) to run, or `all`. See the [Algorithms](#algorithms) and the
+  [Parameters and reinsertion](#parameters-and-reinsertion) sections for more information.
 - --threshold, -t: the dismantling threshold to use for the dismantling algorithm(s): $t \in [0, 1]$, represents
   the target fraction of the Largest Connected Component Size.
 - --output, -o: the folder where the results are saved. The default is _results/runs/_.
@@ -372,6 +371,49 @@ python network_dismantling/dismantler.py -l dataset/test_review/ dataset/test_re
 # As the first one, but saves the results in another folder
 python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2 -o results/my_runs/
 ```
+
+### Parameters and reinsertion
+
+Some algorithms have parameters. By default, every combination of the declared values is run, and is stored as a
+separate result. Values are chosen after the name of the algorithm, and a reinsertion is added with `+`:
+
+```bash
+# Collective Influence with l = 1, 2, 3
+... -H CollectiveInfluence
+# Only with l = 2 and 4: values that are not declared are accepted too
+... -H CollectiveInfluence:l=2,4
+# GND followed by a reinsertion. GND is also run, if its result is not available yet
+... -H GND+smallest_lcc:ties=last_removed:order=original
+```
+
+All the reinsertions have two parameters:
+
+- `ties`: which node is put back if more are equally good. The one with the lowest index (`index`) or the last one that
+  was removed (`last_removed`).
+- `order`: how the nodes left are removed. By descending degree (`degree`) or in the order of the algorithm
+  (`original`). It changes the AUC, but not the number of removals.
+
+The most common combinations have a name, e.g. `CollectiveInfluenceL2` for `CollectiveInfluence:l=2` and `GNDR` for
+`GND+smallest_component:order=degree:ties=index`.
+
+### Adding an algorithm
+
+Create a folder in _network_dismantling/_ with a _python_interface.py_ file: it is found automatically. The function
+returns a score for each node, and the nodes with the highest scores are removed first:
+
+```python
+from network_dismantling import dismantler_wrapper
+from network_dismantling._sorters import dismantling_method
+
+
+@dismantling_method(name="My Algorithm", short_name="MA", parameters={"depth": [1, 2, 3]})
+@dismantler_wrapper
+def my_algorithm(network, depth, stop_condition, **kwargs):
+    ...
+```
+
+A reinsertion algorithm goes in a _reinsertion_interface.py_ file, with the `@reinsertion_method` decorator. It receives
+the removed nodes and returns those to put back. It can then be combined with every algorithm.
 
 ## Result visualization
 
@@ -468,7 +510,7 @@ Run the full test suite with:
 pixi run test
 ```
 
-This executes `pytest` on the `tests/` directory, which includes regression tests for the C++ dismantler extensions, reinsertion back-ends, Parquet storage, and heuristic scoring functions.
+This executes `pytest` on the `tests/` directory, which includes tests for the C++ core, the reinsertion, the method registry, the Parquet storage, and heuristic scoring functions.
 
 ## Issues
 

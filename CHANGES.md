@@ -27,6 +27,14 @@
 - `lcc_threshold_dismantler`: if more components tie as the largest, the next node in the order that belongs to any of them is removed. Before, the choice depended on the internal state.
 - Removed `kcore_lcc_threshold_dismantler`, which was unused and did not work.
 
+## Parameters and Reinsertion
+
+- Methods declare their parameters in the decorator, e.g. `parameters={"l": [1, 2, 3]}`. Every combination is a separate run. Values can be chosen on the command line, e.g. `-H CollectiveInfluence:l=2,4`.
+- Any method can be followed by any reinsertion, e.g. `-H GND+smallest_lcc`. The previous names (`CollectiveInfluenceL2`, `GNDR`, `network_entanglement_small`, ...) still work, and identify the same runs.
+- The reinsertion was rewritten in the compiled core, with three criteria: `smallest_component` (Braunstein et al., the one used so far), `fewest_components` (Morone et al.) and `smallest_lcc` (Mugisha and Zhou). It replaces five copies of the previous code.
+- The nodes put back are the same as before. In the +R methods that sort by degree (GND, Network Entanglement, Vertex Entanglement), nodes with the same degree are now sorted by index, while their order used to be arbitrary: the number of removals does not change, the AUC may slightly change. The degree counts the distinct neighbors.
+- An unknown method, parameter or value is reported before anything is run.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.
@@ -39,7 +47,7 @@
 ## Results Directory
 
 - `dismantler.py` saves the results in a directory (`-o`, default `results/runs/`) instead of a single file. Every run is written as soon as it ends, so that an interruption never damages the results. Paths to `.csv` and `.parquet` files are rejected.
-- Runs are identified by the content of the network, the method and the threshold. Networks with the same name are no longer mixed up.
+- Runs are identified by the content of the network, the method with its parameters and reinsertion, and the threshold. Networks with the same name are no longer mixed up.
 - Every run stores the versions of the software used and, for the reinsertion, the run it started from.
 - A method that fails does not stop the others. The exit code is 1 if any method failed.
 - If GDM finds more than one equally good run, only the first is stored.

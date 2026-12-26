@@ -13,13 +13,13 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
                      →  common/static_dismantlers.py (order known in advance), common/dismantlers.py (step by step)
                      →  src/core/ (C++ core, module network_dismantling._core, nanobind)
                      →  common/evaluation.py (metrics of a removal sequence)
-                     →  greedy_reinsertion/ (shared reinsertion module, CMake)
+                     →  greedy_reinsertion/ (reinsertion methods, usable after any dismantling method)
                      →  common/storage/run_store.py (RunStore, one Parquet part per run)
 ```
 
 - **Each algorithm lives in its own folder** (e.g., `network_dismantling/GND/`) with a `python_interface.py` written for interoperability. C++ algorithms are invoked via `subprocess` or compiled extensions.
 - **Auto-discovery**: `network_dismantling/__init__.py` imports the `python_interface` and `reinsertion_interface` modules of every direct sub-package, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts. A missing third-party package makes a method unavailable (see `unavailable_modules`); any other import failure is logged as an error with its traceback.
-- **Registries**: `dismantling_methods` and `reinsertion_methods` in `__init__.py`. Each entry stores metadata (name, short_name, method_type, citation, etc.) in a `DismantlingMethod` or `ReinsertionMethod` instance respectively. Both classes are callable (delegate to their `.function`).
+- **Registries**: `dismantling_methods`, `reinsertion_methods` and `named_variants` in `registry.py`. Each entry stores metadata (name, short_name, method_type, citation, etc.) in a `DismantlingMethod` or `ReinsertionMethod` instance respectively. Both classes are callable (delegate to their `.function`).
 - **`method_type`**: optional string on `DismantlingMethod` — e.g. `"heuristic"` for node-metric heuristics, `None` for ML/optimisation algorithms. Used for filtering and categorisation.
 - **`@dismantler_wrapper`** (in `common/dismantlers.py`) transforms a scoring function into a full orchestrator: calls the predictor, runs the dismantler strategy, computes the metrics with `evaluate_removals`, and returns a result dict.
 - **Heuristics integration**: node-metric heuristics (degree, eigenvector centrality, PageRank, betweenness, random) are registered via `heuristics/python_interface.py` using `@dismantling_method(method_type="heuristic")` + `@dismantler_wrapper`. The scoring functions live in `heuristics/sorters.py`.
@@ -28,7 +28,8 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **Storage**: `common/storage/run_store.py`. A `RunStore` is a directory of immutable Parquet parts published atomically, safe for concurrent writers; `compact()` merges the small ones. `common/storage/run_identity.py` defines the run ID (network hash, method, parameters, threshold, reinsertion, seed) and the provenance. `dismantler.py` writes to it (default `results/runs/`, ignored by git). Never put results inside the package.
 - **Reading the results**: `read_run_frame()` (`common/storage/run_frame.py`) gives the runs of a `RunStore` with the columns of the legacy DataFrames. `df_reader()` uses it when the path is a directory, so plots and tables read both formats.
 - **Legacy storage**: `ParquetDataFrameWriter` (`common/storage/pandas/parquet.py`), still used by GDM, CoreGDM and `heuristics/dismantler.py`; to be replaced by `RunStore`. The `removals` column is `list<struct<…>>`, NOT JSON strings. Use it only as a context manager, not with the deprecated `start_df_writer` or manual `.start()` / `.close()`.
-- **Reinsertion**: `greedy_reinsertion/` is the canonical reinsertion package. It provides `reverse_greedy_reinsertion()` with two interchangeable back-ends: a **graph-tool C++ extension** (`libreinsertion_gt.so`, preferred — in-process, no temp files) and a **subprocess binary** (`reinsertion`, fallback). The public API auto-selects the best available back-end. All algorithms (GDM, CoreGDM, GND+R, multiscale, vertex) import from here.
+- **Variants** (`registry.py`): what is run and stored is a `MethodVariant`, i.e. a method, the value of its parameters and an optional reinsertion with its own. The decorators declare the grid (`parameters={"l": [1, 2, 3]}`): one run for each combination, never "the best" (that is a query on the results). Text form: `CollectiveInfluence:l=2`, `GND+smallest_component:order=degree`. `method.add_variant("GNDR", ...)` gives a variant a name, labels and colour; it does not change its identity.
+- **Reinsertion**: `@reinsertion_method` functions only choose which nodes to put back; `common/reinsertion.py` then orders the nodes left (parameter `order`). They start from the stored run of the method without reinsertion. `greedy_reinsertion/` has the three criteria R1, R2 and R3, compiled in `src/core/reinsertion.cpp`. Do not write reinsertions inside the interface of a method.
 
 ## Environment & Setup
 

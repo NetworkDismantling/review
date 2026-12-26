@@ -6,8 +6,7 @@ from torch import Tensor
 from torch.nn import Parameter, Linear
 from torch_geometric.nn.conv import MessagePassing
 from torch_geometric.nn.inits import glorot, zeros
-from torch_geometric.typing import (OptPairTensor, Adj, Size, NoneType,
-                                    OptTensor, SparseTensor, torch_sparse)
+from torch_geometric.typing import (OptPairTensor, Adj, Size, OptTensor, SparseTensor, torch_sparse)
 from torch_geometric.utils import remove_self_loops, add_self_loops, softmax
 
 

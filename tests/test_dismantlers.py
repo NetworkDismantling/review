@@ -3,7 +3,6 @@
 The reference recomputes all the connected components after each removal, with graph-tool.
 """
 import heapq
-import logging
 
 import numpy as np
 import pytest
@@ -288,17 +287,6 @@ def test_removals_report_the_static_ids():
 
     assert [r.node_id for r in static] == [r.node_id for r in dynamic] == [50]
     assert static[0].lcc_size == dynamic[0].lcc_size == 1
-
-
-def test_early_stopping_appends_a_marker():
-    network = prepare(complete_graph(10, directed=False))
-
-    removals, _, _ = dismantlers.threshold_dismantler(
-        network, by_degree, {}, stop_condition=1,
-        early_stopping_auc=0, early_stopping_removals=3, logger=logging.getLogger(__name__),
-    )
-
-    assert [r.removal_num for r in removals] == [1, 2, 3, 4, -1]
 
 
 def test_peak_dismantler_stops_at_the_transition():

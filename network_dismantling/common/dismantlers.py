@@ -12,7 +12,6 @@ from typing import Callable, Dict, Tuple
 
 import numpy as np
 from graph_tool import Graph
-from scipy.integrate import simpson
 
 from network_dismantling.common.core import Components, to_core_graph
 from network_dismantling.common.evaluation import evaluate_removals
@@ -80,8 +79,6 @@ def threshold_dismantler(
         node_generator: Callable,
         generator_args: Dict,
         stop_condition: int,
-        early_stopping_auc=np.inf,
-        early_stopping_removals=np.inf,
         logger=logging.getLogger("dummy"),
 ) -> Tuple[RemovalsList, None, None]:
     """Remove the nodes in the order they are generated, wherever they are.
@@ -92,9 +89,6 @@ def threshold_dismantler(
             the score of the next node to remove.
         generator_args: Arguments of the generator.
         stop_condition: Stop when the LCC is not larger than this number of nodes.
-        early_stopping_auc: Give up when both this area under the curve and
-            ``early_stopping_removals`` are exceeded. The last removal has then number -1.
-        early_stopping_removals: See ``early_stopping_auc``.
         logger: Logger instance.
 
     Returns:
@@ -109,15 +103,6 @@ def threshold_dismantler(
         remover.remove(static_id, prediction)
 
         if remover.components.lcc_size <= stop_condition:
-            break
-
-        if (
-                len(removals) > early_stopping_removals
-                and simpson([r.lcc_size for r in removals], dx=1) > early_stopping_auc
-        ):
-            removals.append(Removal(-1, -1, -1.0, -1, -1))
-
-            logger.debug("EARLY STOPPING")
             break
 
     return removals, None, None

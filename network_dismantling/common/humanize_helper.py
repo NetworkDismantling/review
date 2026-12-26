@@ -1,32 +1,20 @@
-# EDITED FROM THE HUMANIZE PACKAGE!
-# from humanize.i18n import gettext as _
-# from humanize.i18n import gettext_noop as N_
-# from humanize.i18n import pgettext as P_
-
-from fastnumbers import fast_real
-from humanize import i18n
-
-_ = i18n.gettext_module.gettext
-N_ = lambda x: x
+"""Short names of large numbers. Edited from the `humanize` package."""
 
 powers = [10 ** x for x in (3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 100)]
 human_powers = (
-    N_("K"),
-    N_("M"),
-    N_("B"),
-    N_("trillion"),
-    N_("quadrillion"),
-    N_("quintillion"),
-    N_("sextillion"),
-    N_("septillion"),
-    N_("octillion"),
-    N_("nonillion"),
-    N_("decillion"),
-    N_("googol"),
+    "K",
+    "M",
+    "B",
+    "trillion",
+    "quadrillion",
+    "quintillion",
+    "sextillion",
+    "septillion",
+    "octillion",
+    "nonillion",
+    "decillion",
+    "googol",
 )
-
-power_human_mapping = {p: h for p, h in zip(powers, human_powers)}
-human_power_mapping = {h: p for p, h in zip(powers, human_powers)}
 
 
 def intword(value, format="%.1f"):
@@ -55,27 +43,12 @@ def intword(value, format="%.1f"):
             chopped = value / float(powers[ordinal - 1])
             if float(format % chopped) == float(10 ** 3):
                 chopped = value / float(powers[ordinal])
-                human_power = _(human_powers[ordinal])
+                human_power = human_powers[ordinal]
             else:
-                human_power = _(human_powers[ordinal - 1])
+                human_power = human_powers[ordinal - 1]
 
             human_value = format % chopped
 
             return "{}{}".format(human_value.rstrip("0").rstrip("."), human_power)
 
     return str(value)
-
-
-def from_human(value):
-    """Converts a humanized number back to the correct number type"""
-
-    if isinstance(value, str):
-        value = value.strip()
-        for human_power, real_power in human_power_mapping.items():
-            if human_power.lower() in value[-len(human_power):].lower():
-                value = fast_real(value.replace(human_power, "")) * real_power
-                break
-    else:
-        value = fast_real(value, raise_on_invalid=True)
-
-    return value

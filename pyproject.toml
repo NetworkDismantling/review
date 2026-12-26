@@ -15,7 +15,6 @@ requires-python = ">=3.14"
 # GDM and CoreGDM also need PyTorch and PyTorch Geometric.
 dependencies = [
     "deadpool-executor",
-    "dill",
     "matplotlib",
     "networkx",
     "numpy",

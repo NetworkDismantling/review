@@ -25,9 +25,9 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from network_dismantling.registry import all_variants, find_variant
-from network_dismantling.common.storage.pandas.parquet import df_reader
-from network_dismantling.plot import replace_labels, rename_networks
+from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
+from network_dismantling.plot import get_short_name, rename_networks, replace_labels
+from network_dismantling.registry import all_variants
 
 pd.options.mode.chained_assignment = None
 
@@ -124,19 +124,18 @@ sns.set_theme(context="talk",
 
 
 def load_and_display_df(args):
-    df = df_reader(args.file,
-                   include_removals=False,
-                   )
+    df = read_run_frame(args.file)
 
     display_df(args, df)
 
 
 def display_df(args, df, print=print):
     if args.sort_column == "average_dmg":
-        df["average_dmg"] = (1 - df["lcc_size_at_peak"]) / df["slcc_peak_at"]
+        df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
 
     if args.query is not None:
         df.query(args.query, inplace=True)
+    check_threshold(df)
 
     # Filter DFs
     columns = ["network", "heuristic", args.sort_column, "static"]
@@ -153,16 +152,7 @@ def display_df(args, df, print=print):
 
     df.reset_index(inplace=True, drop=True)
 
-    df.loc[df["static"] == False, "heuristic"] = df["heuristic"] + " (dynamic)"
-
-    heuristic_name = {}
-    for heuristic in df["heuristic"].unique():
-        try:
-            heuristic_name[heuristic] = find_variant(heuristic).short_name
-        except KeyError:
-            heuristic_name[heuristic] = heuristic.replace("_", " ").strip().title()
-
-    df["heuristic"] = df["heuristic"].apply(lambda x: heuristic_name.get(x, x))
+    df["heuristic"] = df["heuristic"].map({name: get_short_name(name) for name in df["heuristic"].unique()})
     df["network"] = df["network"].apply(lambda x: rename_networks.get(x, x))
 
     # Rename heuristic names

@@ -28,27 +28,12 @@ class Removal:
     slcc_size: int     # Absolute count, NOT fraction
     
     def to_tuple(self) -> tuple[int, int, float, int, int]:
-        """Convert to tuple for backward compatibility."""
+        """Convert to a tuple, in the order of the fields."""
         return (self.removal_num, self.node_id, self.prediction, self.lcc_size, self.slcc_size)
     
     @classmethod
-    def from_tuple(cls, t: tuple[int, int, float, int, int]) -> 'Removal':
-        """Create from tuple for backward compatibility."""
-        return cls(*t)
-    
-    def to_dict(self) -> dict:
-        """Convert to dictionary."""
-        return {
-            "removal_num": self.removal_num,
-            "node_id": self.node_id,
-            "prediction": self.prediction,
-            "lcc_size": self.lcc_size,
-            "slcc_size": self.slcc_size,
-        }
-    
-    @classmethod
     def from_dict(cls, d: dict) -> 'Removal':
-        """Create from dictionary."""
+        """Create from a mapping with the layout of the `removals` column, whose node is `id`."""
         return cls(
             removal_num=d["removal_num"],
             node_id=d["id"],
@@ -68,16 +53,6 @@ class Removal:
 
 # Type alias for list of removals
 RemovalsList = List[Removal]
-
-
-def removals_to_tuples(removals: RemovalsList) -> List[tuple[int, int, float, int, int]]:
-    """Convert list of Removal objects to list of tuples."""
-    return [r.to_tuple() for r in removals]
-
-
-def removals_from_tuples(tuples: List[tuple[int, int, float, int, int]]) -> RemovalsList:
-    """Convert list of tuples to list of Removal objects."""
-    return [Removal.from_tuple(t) for t in tuples]
 
 
 def removal_node_ids(removals: Iterable[Union[int, Mapping, Removal]]) -> List[int]:

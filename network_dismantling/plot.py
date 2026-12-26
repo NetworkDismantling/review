@@ -22,13 +22,13 @@ from argparse import ArgumentParser, Namespace
 from operator import itemgetter
 from pathlib import Path
 
-import pandas as pd
 import matplotlib.pyplot as plt
+import pandas as pd
 import seaborn as sns
 from matplotlib.ticker import MaxNLocator
 
-from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
+from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
 from network_dismantling.registry import MethodVariant, find_variant
 
 column_duplicates = [
@@ -97,14 +97,18 @@ filtered_columns = ["network", "removals", "model_seed", "seed",
 
 
 def load_and_display_df(args: Namespace) -> None:
-    df = df_reader(args.file, include_removals=True)
+    df = read_run_frame(args.file, include_removals=True)
 
     display_df(df, args)
 
 
 def prepare_df(df: pd.DataFrame, args: Namespace) -> None:
+    if args.query is not None:
+        df.query(args.query, inplace=True)
+    check_threshold(df)
+
     if args.sort_column == "average_dmg":
-        df["average_dmg"] = (1 - df["lcc_size_at_peak"]) / df["slcc_peak_at"]
+        df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
 
     sort_by = [args.sort_column]
     if "rem_num" in df.columns:
@@ -129,9 +133,6 @@ def prepare_df(df: pd.DataFrame, args: Namespace) -> None:
                        inplace=True,
                        )
 
-    if args.query is not None:
-        df.query(args.query, inplace=True)
-
     # df.loc[:, "lcc_size_at_peak"] *= 100
     # df.loc[:, "slcc_size_at_peak"] *= 100
 
@@ -144,7 +145,7 @@ def _find_variant(heuristic: str) -> MethodVariant | None:
         return None
 
 
-def _short_name(heuristic: str) -> str:
+def get_short_name(heuristic: str) -> str:
     variant = _find_variant(heuristic)
 
     return heuristic if variant is None else variant.short_name
@@ -157,15 +158,17 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
 
     groups = df.groupby("network")
     for network_name, group_df in groups:
+        num_runs = group_df.shape[0]
+        group_df = group_df.head(args.show_first)
 
         group_df_filtered = group_df.loc[:, [x for x in group_df.columns if
                                              x not in filtered_columns]
         ]
 
-        group_df_filtered["heuristic"] = group_df_filtered["heuristic"].apply(_short_name)
+        group_df_filtered["heuristic"] = group_df_filtered["heuristic"].apply(get_short_name)
         logger.info("Network {}, showing first {}/{} runs:\n{}\n".format(network_name,
-                                                                         min(args.show_first, group_df.shape[0]),
                                                                          group_df.shape[0],
+                                                                         num_runs,
                                                                          group_df_filtered.set_index("idx")
                                                                          )
                     )
@@ -198,7 +201,7 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
             # zindex = len(groups)
             for function_name, heuristic_df in groups:
                 variant = _find_variant(function_name)
-                heuristic_name = _short_name(function_name)
+                heuristic_name = get_short_name(function_name)
 
                 if heuristic_df.shape[0] > 1:
                     raise RuntimeError(f"There should be only one row per heuristic. "

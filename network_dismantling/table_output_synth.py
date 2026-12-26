@@ -25,10 +25,9 @@ import pandas as pd
 import seaborn as sns
 from parse import compile
 
-from network_dismantling.registry import find_variant
-from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.humanize_helper import intword
-from network_dismantling.plot import replace_labels
+from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
+from network_dismantling.plot import get_short_name, replace_labels
 from network_dismantling.table_output import reorder_heuristics
 
 sns.set_theme(context="paper",
@@ -91,7 +90,7 @@ synth_nets_filter = \
 
 
 def load_and_display_df(args):
-    df = df_reader(args.file)
+    df = read_run_frame(args.file)
 
     display_df(args, df)
 
@@ -125,11 +124,12 @@ def prettify_network_name(x):
 
 def display_df(args, df, print=print):
     if args.sort_column == "average_dmg":
-        df["average_dmg"] = (1 - df["lcc_size_at_peak"]) / df["slcc_peak_at"]
+        df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
 
     # # Query the DFs
     if args.query is not None:
         df.query(args.query, inplace=True)
+    check_threshold(df)
 
     # Filter DFs
     columns = ["network", args.sort_column, "static"]
@@ -151,16 +151,7 @@ def display_df(args, df, print=print):
     df["color"] = df[["type", "num_nodes"]].apply(lambda x: "{}_{}".format(x["type"], x["num_nodes"]), axis=1)
     df["color"] = df["color"].apply(lambda x: color_dictionary.get(x, x))
 
-    df.loc[df["static"] == False, "heuristic"] = df["heuristic"] + " (dynamic)"
-
-    heuristic_name = {}
-    for heuristic in df["heuristic"].unique():
-        try:
-            heuristic_name[heuristic] = find_variant(heuristic).short_name
-        except KeyError:
-            heuristic_name[heuristic] = heuristic.replace("_", " ").strip().title()
-
-    df["heuristic"] = df["heuristic"].apply(lambda x: heuristic_name.get(x, x))
+    df["heuristic"] = df["heuristic"].map({name: get_short_name(name) for name in df["heuristic"].unique()})
 
     df.replace({"heuristic": replace_labels}, inplace=True)
 
@@ -169,7 +160,7 @@ def display_df(args, df, print=print):
     df = df.pivot_table(index=args.index.title(),
                         columns=args.columns.title(),
                         values=args.sort_column.title(),
-                        aggfunc=np.mean,
+                        aggfunc="mean",
                         )
 
     print("PIVOTED TABLE", df)

@@ -193,6 +193,7 @@ dataset/*
 *.el
 *.mtx
 out*/
+/results/
 dataset.tar.gz
 
 

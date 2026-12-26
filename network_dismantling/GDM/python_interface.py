@@ -429,6 +429,7 @@ method_info = dict(
     citation=None,
     authors=None,
     source="https://github.com/NetworkScienceLab/GDM/",
+    required_imports=["torch", "torch_geometric"],
     # plot_color=None,
     # plot_marker=None,
 )

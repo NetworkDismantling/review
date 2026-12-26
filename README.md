@@ -333,12 +333,15 @@ Then, you can run the dismantler script as follows:
 ```bash
 cd review
 
-python network_dismantling/dismantler.py -l <DATASET_FOLDER> -H <DISMANTLING_ALGORITHM(s)> -t <DISMANTLING_THRESHOLD> [-i <INPUT_DATAFRAME(s)] [-o <OUTPUT_DATAFRAME>] [-F <DATA_FILTER] 
+python network_dismantling/dismantler.py -l <DATASET_FOLDER> -H <DISMANTLING_ALGORITHM(s)> -t <DISMANTLING_THRESHOLD> [-o <RESULTS_FOLDER>] [-i <OTHER_RESULTS_FOLDER(s)>] [-F <DATA_FILTER>]
 ```
 
-The script will run all the algorithms and save the results.
-By default, the results will be saved in Parquet format in the _out/df/_ folder.
-The file will contain the results of all the algorithms, and will be used by the plotting scripts.
+The script will run all the algorithms and save the results in Parquet format, by default in the _results/runs/_ folder.
+The folder contains the results of all the algorithms, and will be used by the plotting scripts.
+
+Each result is saved as soon as it is available. If the script is interrupted, run the same command again: the runs
+already in the folder are skipped. A run is identified by the content of the network, the algorithm and the threshold.
+If any algorithm fails, the others still run, and the script ends with exit code 1.
 
 The parameters are as follows:
 
@@ -347,9 +350,8 @@ The parameters are as follows:
   information.
 - --threshold, -t: the dismantling threshold to use for the dismantling algorithm(s): $t \in [0, 1]$, represents
   the target fraction of the Largest Connected Component Size.
-- --output, -o: the output DataFrame file to use.
-- --input, -i: the input DataFrame file(s) to read to avoid duplicate runs. The script will try to use the same
-  DataFrame used for the output.
+- --output, -o: the folder where the results are saved. The default is _results/runs/_.
+- --input, -i: other folder(s) with results. The runs that they contain are not repeated.
 - --filter, -F: the filter to use to select the networks to run the algorithms on. The filter is a string that
   will be used to match the network names. The default is "*", which will run the algorithms on all the networks
   in the folder.
@@ -359,13 +361,16 @@ Example usage:
 
 ```bash
 # Run the dismantler on all the networks in the dataset/test_review folder, using the GND, the MS and the CI l2 algorithms with threshold 0.1
-python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2 -o out/df/heuristics.csv
+python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2
 
 # As above, but only on the networks whose name contains the string "corruption"
-python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2 -o out/df/heuristics.csv -F "*corruption*"
+python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2 -F "*corruption*"
 
 # As above, but also scans the dataset/test_review_lfr folder for networks (without filtering)
-python network_dismantling/dismantler.py -l dataset/test_review/ dataset/test_review_lfr/ -t 0.1 -H CoreHD GND -o out/df/heuristics.csv 
+python network_dismantling/dismantler.py -l dataset/test_review/ dataset/test_review_lfr/ -t 0.1 -H CoreHD GND
+
+# As the first one, but saves the results in another folder
+python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GND MS CollectiveInfluenceL2 -o results/my_runs/
 ```
 
 ## Result visualization
@@ -377,13 +382,13 @@ In particular, the _plot.py_ script will produce a plot for each network, showin
 algorithms.
 
 ```bash
-python plot.py -f <DATAFRAME_FILE(s)> [-q <QUERY>] [-sf <MAX>] [-o <OUTPUT>] [-s <COLUMN>] [-sa]
+python network_dismantling/plot.py -f <RESULTS_FOLDER(s)> [-q <QUERY>] [-sf <MAX>] [-o <OUTPUT>] [-s <COLUMN>] [-sa]
 ```
 
 Flags:
 
 - -h, --help Shows the help message and exit
-- -f, --file FILE(s)            Output DataFrame file(s) location
+- -f, --file FOLDER(s) Folder(s) with the results. The .parquet files of the previous versions work too
 - -q, --query QUERY Provides a way to query the DataFrame.
   See [pandas.DataFrame.query](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.DataFrame.query.html)
   for the syntax.
@@ -395,17 +400,17 @@ Flags:
 Example usage:
 
 ```bash
-# Plot the results of the dismantling algorithms store in the out/df/heuristics.csv file, uses the out/plot/ folder as root for the output plots
-python plot.py -f out/df/heuristics.csv -o out/plot/
+# Plot the results of the dismantling algorithms stored in the results/runs/ folder, uses the out/plot/ folder as root for the output plots
+python network_dismantling/plot.py -f results/runs/ -o out/plot/
 
-# Same as above, but shows only the first 5 dismantling curves (the best) according to the roc_auc score (sorted ascending)
-python plot.py -f out/df/heuristics.csv -o out/plot/ -sf 5 -s roc_auc -sa
+# Same as above, but shows only the first 5 dismantling curves (the best) according to the area under the curve (lower is better)
+python network_dismantling/plot.py -f results/runs/ -o out/plot/ -sf 5 -s r_auc
 
 # Same as above, but only for the networks whose name is "corruption"
-python plot.py -f out/df/heuristics.csv -o out/plot/ -sf 5 -s roc_auc -sa -q 'network=="corruption"'
+python network_dismantling/plot.py -f results/runs/ -o out/plot/ -sf 5 -s r_auc -q 'network=="corruption"'
 
 # Same as above, but only for the networks whose name contains the string "corruption"
-python plot.py -f out/df/heuristics.csv -o out/plot/ -sf 5 -s roc_auc -sa -q 'network.str.contains("corruption")'
+python network_dismantling/plot.py -f results/runs/ -o out/plot/ -sf 5 -s r_auc -q 'network.str.contains("corruption")'
 ```
 
 ### Tables
@@ -417,13 +422,13 @@ in .tex format.
 The script can be run as follows:
 
 ```bash
-python table_output.py -f <DATAFRAME_FILE(s)> [-q <QUERY>] [-o <OUTPUT>] [-s <COLUMN>] [-sa]
+python network_dismantling/table_output.py -f <RESULTS_FOLDER(s)> [-q <QUERY>] [-o <OUTPUT>] [-s <COLUMN>] [-sa]
 ```
 
 Flags:
 
 - -h, --help Shows the help message and exit
-- -f, --file FILE(s)            Output DataFrame file(s) location
+- -f, --file FOLDER(s) Folder(s) with the results. The .parquet files of the previous versions work too
 - -q, --query QUERY Provides a way to query the DataFrame.
   See [pandas.DataFrame.query](https://pandas.pydata.org/pandas-docs/stable/reference/api/pandas.DataFrame.query.html)
   for the syntax.
@@ -437,14 +442,14 @@ Flags:
 - -cn, --col_nan Drop any column with NaN values
 
 ```bash
-# Generate the table for the results of the dismantling algorithms store in the out/df/heuristics.csv file, uses the out/table/ folder as root for the output tables
-python table_output.py -f out/df/heuristics.csv -o out/table/
+# Generate the table for the results of the dismantling algorithms stored in the results/runs/ folder, uses the out/table/ folder as root for the output tables
+python network_dismantling/table_output.py -f results/runs/ -o out/table/
 
-# Same as above, but shows the auc values and pivots the table
-python table_output.py -f out/df/heuristics.csv -o out/table/ -s roc_auc -sa -P
+# Same as above, but shows the area under the curve and pivots the table
+python network_dismantling/table_output.py -f results/runs/ -o out/table/ -s r_auc -P
 
 # Same as above, but only for the networks used in the review
-python table_output.py -f out/df/heuristics.csv -o out/table/ -s roc_auc -sa -P -q 'network in @review_networks'
+python network_dismantling/table_output.py -f results/runs/ -o out/table/ -s r_auc -P -q 'network in @review_networks'
 ```
 
 We have similar scripts for the synthetic networks, which use the same syntax.

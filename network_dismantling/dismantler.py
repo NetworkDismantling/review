@@ -32,32 +32,32 @@
 #       Moreover, the network processing should be done only once anyway to avoid overhead...
 #       Plus, I really don't like the idea of having a ton of tasks submitted to the pool at the same time.
 #       I would like to submit them in batches.
-# TODO DataFrames:
-#       - handle common errors like broken dataframes, missing columns, etc...
-#       - store dataframes in binary format to reduce the size of the output file?
-#       - compress the output file? Cleanup the removals of suboptimal solutions? Of intermediate results?
-#       - make filtering the DataFrames faster.
 # TODO (big todo actually): it would be nice to use boost data structures and pass the data to the heuristics
 #       without using text edge lists.
 
 import argparse
 import logging
-from ast import literal_eval
 from datetime import timedelta
 from logging.handlers import QueueHandler
-from operator import attrgetter, itemgetter
 from pathlib import Path
 from time import time
-from typing import Callable, Union, Dict, List
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Union
 
 import numpy as np
 import pandas as pd
+import pyarrow.compute as pc
 from graph_tool import Graph
 from tqdm.auto import tqdm
 
-from network_dismantling.common.removal import Removal, RemovalsList
-from network_dismantling.common.storage.pandas.parquet import df_reader, ParquetDataFrameWriter
 from network_dismantling.common.logging import LogQueueManager, TqdmLoggingHandler
+from network_dismantling.common.removal import normalize_removals
+from network_dismantling.common.storage.run_identity import (
+    DEFAULT_PROVENANCE_PACKAGES,
+    collect_provenance,
+    make_run_id,
+    network_hash,
+)
+from network_dismantling.common.storage.run_store import RunStore
 
 try:
     from torch import multiprocessing, cuda
@@ -81,6 +81,11 @@ from network_dismantling.common.dataset_providers import (
 # openmp_set_num_threads(1)
 
 logger = None
+
+DEFAULT_OUTPUT = Path("results/runs")
+
+# Every run is stored in a file of its own. Merge them only when they are enough to slow down reading.
+MIN_PARTS_TO_COMPACT = 100
 
 
 def pool_initializer(log_queue,
@@ -225,10 +230,175 @@ def check_dependencies(heuristics: List[str],
     return heuristics
 
 
+def _optional(value, cast: Callable):
+    """Convert a value that may be missing, e.g. a time that a method does not measure."""
+    return None if value is None or pd.isna(value) else cast(value)
+
+
+def make_run_record(run: Union[Mapping, pd.DataFrame],
+                    logger: logging.Logger = logging.getLogger("dummy"),
+                    **identity,
+                    ) -> dict[str, Any]:
+    """Convert the output of a dismantling method to a run of the :class:`RunStore`.
+
+    Args:
+        run: Output of the method. If it is a DataFrame, the rows are equivalent best runs.
+        logger: Logger.
+        **identity: Other fields of the run, e.g. network, method and threshold.
+    """
+    if isinstance(run, pd.DataFrame):
+        if run.empty:
+            raise RuntimeError("The method returned no runs")
+        if len(run) > 1:
+            logger.info(f"{len(run)} runs are equally good, keeping the first")
+        run = run.iloc[0]
+
+    return {
+        **identity,
+        "removals": normalize_removals(run["removals"]),
+        "r_auc": float(run["r_auc"]),
+        "rem_num": int(run["rem_num"]),
+        "slcc_peak_at": int(run["slcc_peak_at"]),
+        "lcc_size_at_peak": int(run["lcc_size_at_peak"]),
+        "slcc_size_at_peak": int(run["slcc_size_at_peak"]),
+        "prediction_time": _optional(run.get("prediction_time"), float),
+        "dismantle_time": _optional(run.get("dismantle_time"), float),
+    }
+
+
+def read_removed_nodes(run_id: str, stores: Sequence[RunStore]) -> List[int]:
+    """Return the nodes removed by a stored run, in order.
+
+    Raises:
+        KeyError: If no store has the run.
+    """
+    for store in stores:
+        rows = store.read(columns=["removal_ids"], filter=pc.field("run_id") == run_id, skip_corrupt=True)
+        if len(rows) > 0:
+            return rows["removal_ids"].iloc[0].tolist()
+
+    raise KeyError(run_id)
+
+
+def dismantle_network(network_path: Path,
+                      methods: Iterable["DismantlingMethod"],
+                      threshold: float,
+                      output_store: RunStore,
+                      input_stores: Sequence[RunStore] = (),
+                      completed_run_ids: Optional[Set[str]] = None,
+                      logger: logging.Logger = logging.getLogger("dummy"),
+                      **execution_kwargs,
+                      ) -> List[str]:
+    """Run the methods on a network and store every result as soon as it is available.
+
+    Runs already stored are skipped. They are identified by the content of the network and not by
+    its name, hence the network is always loaded.
+
+    Args:
+        network_path: File of the network.
+        methods: Methods to run. The dependencies must come before the methods that need them.
+        threshold: Target LCC size, as a fraction of the network size.
+        output_store: Where the results are stored.
+        input_stores: Other stores with runs that should not be repeated.
+        completed_run_ids: Runs already in the stores. The new ones are added to it.
+        logger: Logger.
+        **execution_kwargs: Arguments for the methods about parallelism (executor, pool size, ...).
+
+    Returns:
+        The keys of the methods that failed.
+    """
+    stores = [output_store, *input_stores]
+    if completed_run_ids is None:
+        completed_run_ids = set().union(*(store.completed_run_ids() for store in stores))
+
+    network_name = network_path.stem
+    network = load_single_network(network_name, network_path, logger=logger)
+    if network is None:
+        raise RuntimeError(f"Failed to load network {network_name} from {network_path}")
+
+    network_id = network_hash(network)
+    network.graph_properties["network_hash"] = network.new_graph_property("string", network_id)
+    network_size = network.num_vertices()
+    stop_condition = int(np.ceil(network_size * threshold))
+
+    failed = []
+    for method in methods:
+        run_id = make_run_id(network_hash=network_id, method=method.key, threshold=threshold)
+        if run_id in completed_run_ids:
+            logger.info(f"{method.short_name} was already run on {network_name}. Skipping.")
+            continue
+
+        dependency_id = None
+        dependency_kwargs = {}
+        if method.depends_on is not None:
+            dependency = method.depends_on
+            dependency_id = make_run_id(network_hash=network_id, method=dependency.key, threshold=threshold)
+            try:
+                dependency_kwargs[dependency.key] = read_removed_nodes(dependency_id, stores)
+            except KeyError:
+                logger.error(f"{method.short_name} needs {dependency.short_name}, which has no run on {network_name}")
+                failed.append(method.key)
+                continue
+
+        logger.info(f"Dismantling {network_name} with {method.short_name}. "
+                    f"Target LCC size: {stop_condition} ({stop_condition / network_size:.3f})")
+        try:
+            run = method(
+                # The methods may modify the network
+                network=network.copy(),
+                threshold=threshold,
+                stop_condition=stop_condition,
+                generator_args={
+                    "network_name": network_name,
+                    "stop_condition": stop_condition,
+                    "threshold": threshold,
+                    **dependency_kwargs,
+                    **execution_kwargs,
+                },
+                logger=logger,
+                **dependency_kwargs,
+                **execution_kwargs,
+            )
+            record = make_run_record(
+                run,
+                logger=logger,
+                network=network_name,
+                network_hash=network_id,
+                network_size=network_size,
+                method=method.key,
+                threshold=threshold,
+                source_run_id=dependency_id,
+                provenance=collect_provenance(
+                    sorted({*DEFAULT_PROVENANCE_PACKAGES, *(method.required_imports or [])})
+                ),
+            )
+        except Exception as e:
+            logger.exception(f"Error while dismantling {network_name} with {method.short_name}: {e}")
+            failed.append(method.key)
+            continue
+
+        # Outside of the block above: if the results cannot be stored, there is no point in going on
+        completed_run_ids.update(output_store.append([record]))
+
+        logger.info(f"{method.short_name} on {network_name}: "
+                    f"{record['rem_num']} removals, "
+                    f"AUC {record['r_auc']:.3f}, "
+                    f"normalized AUC {record['r_auc'] / network_size:.3f}")
+
+    return failed
+
+
 def main(args: argparse.Namespace,
          logger: logging.Logger = logging.getLogger("dummy")
-         ):
+         ) -> Dict[str, List[str]]:
+    """Run the requested methods on the requested networks.
+
+    Returns:
+        The keys of the methods that failed, for each network with failures.
+    """
     from multiprocessing.managers import SyncManager
+
+    from network_dismantling import dismantling_methods
 
     pool_kwargs = {}
 
@@ -249,60 +419,32 @@ def main(args: argparse.Namespace,
     except RuntimeError:
         pass
 
-    # Create the Multiprocessing Manager
-    mp_context: multiprocessing.context = multiprocessing.get_context("spawn")
-
-    mp_manager: multiprocessing.Manager = SyncManager(ctx=mp_context)
-    mp_manager.start()
-    # mp_manager: multiprocessing.Manager = multiprocessing.Manager()
-
     # List the networks. Do not load them yet to save memory and CPU time.
     test_networks_list = list_files(
         args.location,
         max_num_vertices=args.max_num_vertices,
         filter=args.filter,
         targets=None,
-        # manager=mp_manager,
     )
 
     if len(test_networks_list) == 0:
         logger.info(
             f"No networks found in {[str(loc) for loc in args.location]} with filters {args.filter} ."
         )
-        return
+        return {}
 
-    reader_kwargs = dict(
-        # expected_columns=args.output_df_columns,
-        at_least_one_file=False,
-        raise_on_missing_file=False,
-        dtype_dict={
-            "network": "category",
-            "heuristic": "category",
-            # "rem_num"
-        },
-        logger=logger,
-    )
-    if args.input is not None:
-        expected_columns = args.output_df_columns.copy()
-        expected_columns.remove("removals")
+    output_store = RunStore(args.output)
+    input_stores = [RunStore(path) for path in args.input if path != args.output]
+    completed_run_ids = set().union(*(store.completed_run_ids() for store in [output_store, *input_stores]))
+    logger.info(f"Runs already stored: {len(completed_run_ids)}")
 
-        files = args.input
+    # Create the Multiprocessing Manager
+    mp_context: multiprocessing.context = multiprocessing.get_context("spawn")
 
-    else:
-        expected_columns = args.output_df_columns
-        files = args.output_file
+    mp_manager: multiprocessing.Manager = SyncManager(ctx=mp_context)
+    mp_manager.start()
 
-    df: pd.DataFrame = df_reader(
-        files=files,
-
-        expected_columns=expected_columns,
-        include_removals=False,
-
-        **reader_kwargs,
-    )
-
-    # Keep only the rows with the same threshold
-    df = df[df["threshold"] == args.threshold]
+    failures = {}
 
     # Create the pool
     with (
@@ -321,17 +463,8 @@ def main(args: argparse.Namespace,
                       logger.level,
                       multiprocessing.Lock(),
                       ),
-            # initializer=tqdm.set_lock,
-            # initargs=(multiprocessing.Lock(),),
             **pool_kwargs,
         ) as executor,
-
-        # Create the Parquet writer to store the results
-        ParquetDataFrameWriter(
-            output_file=args.output_file,
-            columns=args.output_df_columns,
-            logger=logger,
-        ) as parquet_writer,
 
         tqdm(
             test_networks_list,
@@ -340,323 +473,27 @@ def main(args: argparse.Namespace,
         ) as tqdm_test_network_list
     ):
         for network_path in tqdm_test_network_list:
-            network: Union[Graph, None] = None
-            network_loaded: bool = False
-            network_size: Union[int, None] = None
-            stop_condition: Union[int, None] = None
-            generator_args: Union[Dict, None] = None
+            tqdm_test_network_list.set_description(f"Networks ({network_path.stem})")
 
-            network_name: str = network_path.stem
-
-            tqdm_test_network_list.set_description(f"Networks ({network_name})")
-
-            # Check if the network was already tested
-            # Get the rows of the dataframe with the same network network_name
-            # Note that the network is a categorical column
-            # Avoid .loc for performance reasons
-            network_df = df[df["network"] == network_name]
-            
-            # # Drop reader-added columns that shouldn't be in output
-            # network_df = network_df.drop(columns=["file", "idx"], errors="ignore")
-
-            logger.debug(f"Network {network_name} has {network_df.shape[0]} rows in the dataframe\n{network_df}")
-
-            # Check if all the requested heuristics were already run on the network
-            if all(
-                heuristic in network_df["heuristic"].values
-                for heuristic in args.heuristics
-            ): 
-                logger.info(f"All heuristics already run on network {network_name}. Skipping.")
-                continue
-
-            with tqdm(args.heuristics,
+            with tqdm([dismantling_methods[key] for key in args.heuristics],
                       desc="Heuristics",
                       position=1,
-                      ) as tqdm_heuristics:
-                # Iterate over the heuristics
-                for heuristic in tqdm_heuristics:
-                    dismantling_method: DismantlingMethod = dismantling_methods[heuristic]
-
-                    logger.info(f"Running heuristic {dismantling_method.short_name} "
-                                f"with threshold {args.threshold}"
-                                )
-                    df_filtered = network_df[network_df["heuristic"] == dismantling_method.key]
-
-                    if len(df_filtered) != 0:
-                        # Nothing to do. The network was already tested
-                        continue
-
-                    if not network_loaded:
-                        # Delay the network loading until the heuristic is actually run.
-                        # This is meant to avoid loading the network if it is not needed,
-                        # e.g., all the heuristics have been already run on the network.
-
-                        network = load_single_network(
-                            network_name,
-                            network_path,
-                            # If the network is already in the list,
-                            #  it means it was already filtered by max_num_vertices
-                            # max_num_vertices=args.max_num_vertices,
-                            logger=logger,
-                        )
-
-                        if network is None:
-                            raise RuntimeError(f"Failed to load network {network_name} from {network_path}")
-
-                        # Compute network properties
-                        network_size = network.num_vertices()
-                        stop_condition = int(np.ceil(network_size * args.threshold).astype(int))
-
-                        generator_args = {
-                            "network_name": network_name,
-                            "stop_condition": stop_condition,
-                            "threshold": args.threshold,
-                            "executor": executor,
-                            "pool_size": args.jobs,
-                            "mp_manager": mp_manager,
-                        }
-
-                        # Mark that we've loaded the network
-                        network_loaded = True
-
-                    dismantling_method_kwargs = {}
-
-                    if dismantling_method.depends_on is not None:
-                        # Check if the dependency was already tested
-                        df_dependency_filtered = network_df[
-                            network_df["heuristic"] == dismantling_method.depends_on.key
-                            ]
-
-                        if len(df_dependency_filtered) == 0:
-                            logger.error(
-                                f"Dependency {dismantling_method.depends_on.short_name} not found "
-                                f"for heuristic {dismantling_method.short_name}"
-                            )
-                            continue
-
-                        if len(df_dependency_filtered) > 1:
-                            logger.error(
-                                f"More than one dependency {dismantling_method.depends_on.short_name} "
-                                f"found for heuristic {dismantling_method.short_name}"
-                            )
-                            continue
-
-                        # Get the removals from the dependency
-                        df_dependency_filtered = df_dependency_filtered.iloc[0]
-
-                        logger.debug(f"df_dependency_filtered: {df_dependency_filtered}")
-
-                        # Check if removals are missing or invalid
-                        removals = df_dependency_filtered.get("removals", None)
-                        needs_reload = (
-                                removals is None or 
-                                 (isinstance(removals, str) and (removals == "None" or removals == "[]")) or
-                                  (isinstance(removals, list) and len(removals) == 0)
-                        )
-
-                        if needs_reload:
-
-                            try:
-                                if isinstance(df_dependency_filtered["file"], (pd.Series, np.ndarray)):
-                                    dependency_file: Path = df_dependency_filtered["file"].item()
-
-                                if isinstance(df_dependency_filtered["file"], (str, Path)):
-                                    dependency_file: Path = Path(df_dependency_filtered["file"])
-                                else:
-                                    raise TypeError(
-                                        f"Unsupported type for 'file': {type(df_dependency_filtered['file'])}"
-                                    )
-
-                                df_dependency_row = df_reader(files=dependency_file,
-                                                              expected_columns=args.output_df_columns,
-                                                              read_index=int(df_dependency_filtered["idx"]),
-                                                              include_removals=True,
-                                                              **reader_kwargs,
-                                                              )
-                            except Exception as e:
-                                logger.error(
-                                    f"Error while reading the dependency {dismantling_method.depends_on.display_name} "
-                                    f"for heuristic {dismantling_method.display_name} from file {df_dependency_filtered['file']}:\n"
-                                    f"{e}",
-                                    exc_info=True,
-                                )
-                                continue
-
-                            if (df_dependency_row.shape[0] != 1):
-                                logger.error(
-                                    f"Dependency {dismantling_method.depends_on.short_name} not found "
-                                    f"for heuristic {dismantling_method.short_name}"
-                                )
-                                continue
-
-                            dependency_run = df_dependency_row.iloc[0]
-
-                            dependency_removals = dependency_run.pop("removals")
-
-                            logger.debug(f"Dependency run: {dependency_run}")
-                            logger.debug(f"Dependency df_dependency_filtered: {df_dependency_filtered}")
-                            logger.debug(f"Dependency removals: {dependency_removals}")
-
-                            if not df_dependency_filtered.equals(dependency_run):
-                                logger.error(
-                                    f"Dependency {dismantling_method.depends_on.short_name} mismatch "
-                                    f"for heuristic {dismantling_method.short_name}:\n"
-                                    f"Original:\n{df_dependency_filtered}\n"
-                                    f"Read:\n{dependency_run}"
-                                )
-                                continue
-
-                            logger.debug(f"Dependency {dismantling_method.depends_on.display_name} "
-                                         f"found for heuristic {dismantling_method.display_name}:\n"
-                                         f"{df_dependency_filtered}")
-                        else:
-                            dependency_removals = df_dependency_filtered["removals"]
-
-                        if dependency_removals is None:
-                            logger.error(
-                                f"Dependency {dismantling_method.depends_on.short_name} not found "
-                                f"for heuristic {dismantling_method.short_name}"
-                            )
-                            continue
-
-                        try:
-                            # Handle both CSV (string) and Parquet (already deserialized) formats
-                            if isinstance(dependency_removals, str):
-                                raise RuntimeError("Dependency removals cannot be a string here anymore.")
-                            
-                                # dependency_removals = literal_eval(dependency_removals)
-                                if not isinstance(dependency_removals, list):
-                                    # logger.error("Removals is not a list after literal_eval")
-                                    # logger.debug(f"dependency_removals: {dependency_removals} type: {type(dependency_removals)}")
-                                    # continue
-                                    raise ValueError("Removals is not a list after literal_eval")
-                            elif isinstance(dependency_removals, np.ndarray):
-                                dependency_removals = dependency_removals.tolist()
-                            # else: already a list, use as-is
-                            elif not isinstance(dependency_removals, list):
-                                raise ValueError(f"Removals is not a list: {dependency_removals} type: {type(dependency_removals)}")
-                            
-                            # dependency_removals = list(map(itemgetter(RemovalsColumns.ID), dependency_removals))
-                            dependency_removals: RemovalsList
-                            
-                            # assert isinstance(dependency_removals, list), f"Dependency removals is not a list: {dependency_removals} type: {type(dependency_removals)}"
-                            # assert isinstance(dependency_removals[0], Removal), f"Dependency removals is not a list of Removal: {dependency_removals} type: {type(dependency_removals[0])}"
-
-                            # TODO This should not happend. What code path leads to dictionaries or tuples here? Maybe it is a problem of the reader that does not properly deserialize the removals?
-                            if len(dependency_removals) > 0:
-                                if isinstance(dependency_removals[0], dict):
-                                    dependency_removals = list(map(itemgetter("id"), dependency_removals))
-
-                                elif isinstance(dependency_removals[0], Removal):
-                                    dependency_removals = list(map(attrgetter("node_id"), dependency_removals))
-                                # elif isinstance(dependency_removals[0], tuple):
-                                else:
-                                    raise ValueError(f"Unsupported format for dependency removals: {dependency_removals[0]} type: {type(dependency_removals[0])}")
-                            else:
-                                dependency_removals = []
-
-                        except Exception as e:
-                            logger.error(
-                                f"Error while parsing the removals for the dependency {dismantling_method.depends_on.short_name} "
-                                f"for heuristic {dismantling_method.short_name}:\n"
-                                f"{e}"
-                                f"Dependency removals: {dependency_removals}",
-                                exc_info=True,
-                            )
-                            continue
-
-                        dismantling_method_kwargs[dismantling_method.depends_on.key] = dependency_removals
-
-                        # TODO why would generator_args be None here? What path would lead to this?
-                        if generator_args is not None:
-                            generator_args[dismantling_method.depends_on.key] = dependency_removals
-
-                    if network is None or stop_condition is None or network_size is None or generator_args is None:
-                        logger.error(f"Network {network_name} was not properly loaded. "
-                                     f"Skipping heuristic {dismantling_method.short_name}")
-                        continue
-
-                    logger.debug(
-                        f"Dismantling {network_name} according to {dismantling_method.short_name}. "
-                        f"Aiming to LCC size {stop_condition} ({stop_condition / network_size:.3f})"
-                    )
-                    # logger.debug(f"dismantling_method_kwargs: {dismantling_method_kwargs}")
-
-                    # generator_args["executor"] = executor
-                    # generator_args["pool_size"] = args.jobs
-                    # generator_args["mp_manager"] = mp_manager
-
-                    try:
-                        # TODO REMOVE THE COPY OF THE NETWORK, and move where its actually needed
-
-                        #  TODO move this run-processing to the dismantling method itself?
-                        run = dismantling_method(
-                            network=network.copy(),
-                            threshold=args.threshold,
-
-                            stop_condition=stop_condition,
-                            generator_args=generator_args,
-                            **dismantling_method_kwargs,
-
-                            executor=executor,
-                            pool_size=args.jobs,
-                            mp_manager=mp_manager,
-                            logger=logger,
-                        )
-
-                        run["network"] = network_name
-                        run["threshold"] = args.threshold
-                        run["network_size"] = network_size
-                        # run["heuristic"] = dismantling_method.key
-
-                        # Also compute the normalized AUC to allow old runs to be compared with new ones with different thresholds
-                        # The old way to compute the AUC was to integrate the relative LCC size (i.e., LCC size divided by the original network size) over the relative number of removals (i.e., number of removals divided by the original network size).
-                        normalized_r_auc = run['r_auc'] / network_size if network_size > 0 else 0
-                        # run["normalized_r_auc"] = normalized_r_auc
-
-                        if isinstance(run, pd.Series):
-                            run = run.to_dict()
-
-                        if isinstance(run, dict):
-                            logger.info(f"{dismantling_method.short_name} run info on {network_name}: "
-                                        f"{run['rem_num']} removals, "
-                                        f"AUC {run['r_auc']:.3f}, "
-                                        f"Normalized AUC {normalized_r_auc:.3f}"
-                                        )
-
-                        if isinstance(run, pd.DataFrame):
-                            logger.info(f"{dismantling_method.short_name} run(s) for {network_name}:\n"
-                                        f"{run}")
-                            runs_dataframe = run[args.output_df_columns]
-
-                        else:  # not isinstance(run, pd.DataFrame):
-                            runs_dataframe = pd.DataFrame(
-                                data=[run],
-                                columns=args.output_df_columns,
-                            )
-
-                        # Update the dataframe with the new run(s)
-                        #  TODO improve this part to avoid keeping everything in memory or IDK
-                        network_df = pd.concat([network_df, runs_dataframe],
-                                               ignore_index=True,
-                                               )
-                        # Drop reader-added columns that shouldn't be in output
-                        runs_dataframe.drop(columns=["file", "idx"], 
-                                            errors="ignore", 
-                                            inplace=True,
-                                            )
-
-                        # Write directly with the writer (checks if thread is alive)
-                        parquet_writer.write(runs_dataframe)
-
-                    except Exception as e:
-                        logger.exception(
-                            f"Error while dismantling network {network_name} with {dismantling_method.short_name}:\n"
-                            f"{e}",
-                            exc_info=True,
-                        )
-
-                        continue
+                      leave=False,
+                      ) as tqdm_methods:
+                failed = dismantle_network(
+                    network_path=network_path,
+                    methods=tqdm_methods,
+                    threshold=args.threshold,
+                    output_store=output_store,
+                    input_stores=input_stores,
+                    completed_run_ids=completed_run_ids,
+                    logger=logger,
+                    executor=executor,
+                    pool_size=args.jobs,
+                    mp_manager=mp_manager,
+                )
+            if failed:
+                failures[network_path.stem] = failed
 
         # Close the pool
         executor.shutdown(
@@ -664,23 +501,9 @@ def main(args: argparse.Namespace,
             cancel_futures=False,
         )
 
+    output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
 
-def get_df_columns():
-    return [
-        "network",
-        "network_size",
-        "heuristic",
-        "slcc_peak_at",
-        "lcc_size_at_peak",
-        "slcc_size_at_peak",
-        "removals",
-        "static",
-        "r_auc",
-        "rem_num",
-        "prediction_time",
-        "dismantle_time",
-        "threshold",
-    ]
+    return failures
 
 
 if __name__ == "__main__":
@@ -704,19 +527,20 @@ if __name__ == "__main__":
         "-i",
         "--input",
         type=Path,
-        default=None,
+        default=[],
         nargs="*",
         required=False,
-        help="Heuristics input file. Will be used to skip already tested algorithms.",
+        help="Other result directories. The runs that they contain are not repeated.",
     )
 
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
-        default=None,
-        required=True,
-        help="Heuristics output file. Will be used to store the results of the runs.",
+        default=DEFAULT_OUTPUT,
+        required=False,
+        help="Directory where the results are stored. The runs that it already contains are not repeated. "
+             "(default: %(default)s)",
     )
 
     parser.add_argument(
@@ -763,7 +587,7 @@ if __name__ == "__main__":
         "-mnv",
         "--max_num_vertices",
         type=int,
-        default=float("inf"),
+        default=None,
         help="Filter the networks given the maximum number of vertices.",
     )
 
@@ -798,39 +622,17 @@ if __name__ == "__main__":
 
     logger.setLevel(logging.getLevelName(args.verbose))
 
-    if not args.output.is_absolute():
-        args.output = args.output.resolve()
+    args.output = args.output.resolve()
+    args.input = [path.resolve() for path in args.input]
 
-    elif args.output.exists():
-        if not args.output.is_file():
-            raise FileNotFoundError("Output file {} is not a file.".format(args.output))
+    for path in [args.output, *args.input]:
+        if path.is_file() or path.suffix in {".csv", ".parquet"}:
+            parser.error(f"{path} is not a directory. Results are no longer stored in a single file.")
+    for path in args.input:
+        if not path.is_dir():
+            parser.error(f"{path} does not exist.")
 
-    args.output_file = args.output
-
-    if args.input is None:
-        if args.output_file.exists():
-            args.input = args.output_file
-
-    else:
-        if not isinstance(args.input, list):
-            args.input = [args.input]
-
-        args.input = [i.resolve() for i in args.input]
-
-        if args.output not in args.input:
-            args.input.append(args.output)
-
-    if not args.output_file.parent.exists():
-        try:
-            args.output_file.parent.mkdir(parents=True)
-            logger.info(f"Created output directory: {args.output_file.parent}")
-        except OSError as e:
-            logger.error(f"Failed to create output directory {args.output_file.parent}: {e}")
-            raise
-
-    args.output_df_columns = get_df_columns()
-
-    logger.info(f"Output file {args.output_file}")
+    logger.info(f"Results directory: {args.output}")
 
     if "all" in args.heuristics:
         args.heuristics = list(dismantling_methods.keys())
@@ -862,6 +664,11 @@ if __name__ == "__main__":
             f"==================================\n"
         )
 
-    main(args=args,
-         logger=logger,
-         )
+    failures = main(args=args,
+                    logger=logger,
+                    )
+    if failures:
+        for network_name, failed_methods in failures.items():
+            logger.error(f"Failed on {network_name}: {', '.join(failed_methods)}")
+
+        raise SystemExit(1)

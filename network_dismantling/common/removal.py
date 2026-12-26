@@ -97,3 +97,25 @@ def removal_node_ids(removals: Iterable[Union[int, Mapping, Removal]]) -> List[i
             node_ids.append(int(removal))
 
     return node_ids
+
+
+def normalize_removals(removals: Iterable[Union[Mapping, Removal]]) -> RemovalsList:
+    """Return :class:`Removal` objects with built-in types, whatever the representation.
+
+    Args:
+        removals: :class:`Removal` objects, or mappings with the layout stored on disk.
+    """
+    normalized = []
+    for removal in removals:
+        if not isinstance(removal, Removal):
+            removal = Removal.from_dict(removal)
+
+        normalized.append(Removal(
+            removal_num=int(removal.removal_num),
+            node_id=int(removal.node_id),
+            prediction=float(removal.prediction),
+            lcc_size=int(removal.lcc_size),
+            slcc_size=int(removal.slcc_size),
+        ))
+
+    return normalized

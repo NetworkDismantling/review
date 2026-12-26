@@ -752,6 +752,31 @@ def read_without_removals(file: Union[Path, str],
     )
 
 
+def _read_run_directory(path: Path,
+                        exclude_columns: Union[str, List[str], None],
+                        read_index: Union[None, int, List[int]],
+                        dtype_dict: Optional[Dict],
+                        ) -> pd.DataFrame:
+    """Read a directory of results with the layout of :func:`read_without_columns`."""
+    # Imported here because it depends on this package
+    from network_dismantling.common.storage.run_frame import read_run_frame
+
+    if read_index is not None:
+        raise ValueError(f"The runs of {path} have an ID, not an index")
+
+    exclude_columns = [exclude_columns] if isinstance(exclude_columns, str) else list(exclude_columns or [])
+    df = read_run_frame(path, include_removals="removals" not in exclude_columns)
+    df = df.drop(columns=exclude_columns, errors="ignore")
+    df["idx"] = df.index
+    df["file"] = str(path)
+
+    return df.astype({
+        column: dtype
+        for column, dtype in {"network": "category", "file": "category", **(dtype_dict or {})}.items()
+        if column in df.columns
+    })
+
+
 def read_without_columns(
         file: Union[Path, str],
         exclude_columns: Optional[Union[str, List[str]]],
@@ -764,6 +789,9 @@ def read_without_columns(
     file = file.resolve()
     if not file.exists():
         raise FileNotFoundError(f"Input file {file} does not exist.")
+    if file.is_dir():
+        # Results of dismantler.py
+        return _read_run_directory(file, exclude_columns=exclude_columns, read_index=read_index, dtype_dict=dtype_dict)
     if not file.is_file():
         raise FileNotFoundError(f"Input file {file} is not a file.")
     if not file.suffix == ".parquet":
@@ -937,7 +965,7 @@ def df_reader(
 
     df_buffer = []
     for file in files:
-        if (not file.exists()) or (not file.is_file()):
+        if not file.exists():
             if raise_on_missing_file:
                 raise FileNotFoundError(f"Input file {file} does not exist.")
             else:

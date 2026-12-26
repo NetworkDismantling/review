@@ -238,16 +238,20 @@ class RunStore:
         """Return the IDs of the stored runs. Unreadable parts are ignored, so their runs are redone."""
         return set(self.read(columns=["run_id"], skip_corrupt=True)["run_id"])
 
-    def compact(self, target_size: int = 256 * 1024 ** 2) -> int:
+    def compact(self, target_size: int = 256 * 1024 ** 2, min_parts: int = 2) -> int:
         """Merge the parts smaller than *target_size* bytes into larger ones.
 
         It can run while other processes read and append. Only one compaction runs at a time: if there
         is another one, this does nothing.
 
+        Args:
+            target_size: Approximate size of the new parts.
+            min_parts: Do nothing if the store has fewer parts than this.
+
         Returns:
             The number of parts that were merged.
         """
-        if not self.path.is_dir():
+        if len(self._list_parts(_PART_PREFIX, _COMPACTED_PREFIX)) < min_parts:
             return 0
 
         with self._compaction_lock() as is_locked:

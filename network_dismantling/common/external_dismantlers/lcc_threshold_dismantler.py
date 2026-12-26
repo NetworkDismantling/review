@@ -52,17 +52,18 @@ cache: Dict[str, ExternalGraph] = dict()
 def getExternalGraph(network: Graph, logger: logging.Logger) -> ExternalGraph:
     from network_dismantling.common.external_dismantlers.dismantler import Graph as ExternalGraph
 
-    filename = network.graph_properties["filename"]
+    # Different networks may have files with the same name
+    network_key = network.graph_properties.get("network_hash", network.graph_properties["filename"])
 
     try:
-        external_network = cache[filename]
-        logger.debug(f"Using cached ExternalGraph for {filename}, creating deep copy")
+        external_network = cache[network_key]
+        logger.debug(f"Using cached ExternalGraph for {network_key}, creating deep copy")
         # Create a deep copy to avoid side effects from dismantling operations
         return external_network.deepCopy()
     except KeyError:
-        logger.debug(f"Creating new ExternalGraph for {filename}")
+        logger.debug(f"Creating new ExternalGraph for {network_key}")
         external_network = test_network_callback(network)
-        cache[filename] = external_network
+        cache[network_key] = external_network
         # Return a deep copy, keeping the original in cache
         return external_network.deepCopy()
 

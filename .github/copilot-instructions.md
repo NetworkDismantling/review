@@ -13,7 +13,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
                      →  common/dismantlers.py (threshold/lcc strategies)
                      →  common/external_dismantlers/ (C++ .so, CMake)
                      →  greedy_reinsertion/ (shared reinsertion module, CMake)
-                     →  storage/pandas/parquet.py (ParquetDataFrameWriter)
+                     →  common/storage/run_store.py (RunStore, one Parquet part per run)
 ```
 
 - **Each algorithm lives in its own folder** (e.g., `network_dismantling/GND/`) with a `python_interface.py` written for interoperability. C++ algorithms are invoked via `subprocess` or compiled extensions.
@@ -24,8 +24,9 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **Heuristics integration**: node-metric heuristics (degree, eigenvector centrality, PageRank, betweenness, random) are registered via `heuristics/python_interface.py` using `@dismantling_method(method_type="heuristic")` + `@dismantler_wrapper`. The scoring functions live in `heuristics/sorters.py`.
 - **Graphs**: always `graph_tool.Graph`, undirected, with `vertex_properties["static_id"]` (int, original index) and `graph_properties["filename"]`. Directed graphs are auto-converted with a warning.
 - **Removal**: frozen `dataclass` with slots (`removal_num`, `node_id`, `prediction`, `lcc_size`, `slcc_size`). Values are **absolute counts**, not fractions.
-- **Storage (Parquet)**: `removals` column uses `list<struct<…>>` (efficient Arrow format, NOT JSON strings). Compression: Snappy. Supports cross-session append. **Always use `ParquetDataFrameWriter` as context manager** (`with ParquetDataFrameWriter(...) as writer:`) — NOT the deprecated `start_df_writer`, and NOT manual `.start()` / `.close()`.
-- **New storage (not connected to the CLIs yet)**: `common/storage/run_store.py`. A `RunStore` is a directory of immutable Parquet parts published atomically, safe for concurrent writers; `compact()` merges the small ones. `common/storage/run_identity.py` defines the run ID (network hash, method, parameters, threshold, reinsertion, seed) and the provenance. It will replace `ParquetDataFrameWriter`.
+- **Storage**: `common/storage/run_store.py`. A `RunStore` is a directory of immutable Parquet parts published atomically, safe for concurrent writers; `compact()` merges the small ones. `common/storage/run_identity.py` defines the run ID (network hash, method, parameters, threshold, reinsertion, seed) and the provenance. `dismantler.py` writes to it (default `results/runs/`, ignored by git). Never put results inside the package.
+- **Reading the results**: `read_run_frame()` (`common/storage/run_frame.py`) gives the runs of a `RunStore` with the columns of the legacy DataFrames. `df_reader()` uses it when the path is a directory, so plots and tables read both formats.
+- **Legacy storage**: `ParquetDataFrameWriter` (`common/storage/pandas/parquet.py`), still used by GDM, CoreGDM and `heuristics/dismantler.py`; to be replaced by `RunStore`. The `removals` column is `list<struct<…>>`, NOT JSON strings. Use it only as a context manager, not with the deprecated `start_df_writer` or manual `.start()` / `.close()`.
 - **Reinsertion**: `greedy_reinsertion/` is the canonical reinsertion package. It provides `reverse_greedy_reinsertion()` with two interchangeable back-ends: a **graph-tool C++ extension** (`libreinsertion_gt.so`, preferred — in-process, no temp files) and a **subprocess binary** (`reinsertion`, fallback). The public API auto-selects the best available back-end. All algorithms (GDM, CoreGDM, GND+R, multiscale, vertex) import from here.
 
 ## Environment & Setup
@@ -63,7 +64,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 ## Storage Migration (In Progress)
 
-- **CSV → Parquet**: primary storage is now Parquet (`common/storage/pandas/parquet.py`). CSV reader exists as legacy (`common/storage/pandas/csv.py`).
+- **CSV → Parquet → `RunStore`**: `dismantler.py` uses `RunStore`; GDM and CoreGDM still use the single Parquet files. There is no importer of the old results yet. CSV reader exists as legacy (`common/storage/pandas/csv.py`).
 - Migration utilities in `network_dismantling/utils/`: `migrate_to_parquet.py` for converting old CSV files to Parquet.
 - DataFrame columns: `network`, `network_size`, `heuristic`, `slcc_peak_at`, `lcc_size_at_peak`, `slcc_size_at_peak`, `removals`, `static`, `r_auc`, `rem_num`, `prediction_time`, `dismantle_time`, `threshold`.
 - Removals schema: `list<struct<removal_num:uint32, id:uint32, prediction:float32, lcc_size:uint32, slcc_size:uint32>>`.
@@ -84,7 +85,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 - **OpenMP on macOS**: PyTorch import can fail due to OpenMP conflict with NumPy. Workaround: `import numpy` before `import torch`. With the official PyTorch wheels the import order does not help: graph-tool and PyTorch abort in the same process, hence the conda-forge build.
 - **PyG and `flow`**: since version 2.5 PyG reads a `(left, right)` tuple given to `propagate` as `(_j, _i)` whatever `flow` is. Pass separate tensors instead (see `GATConv.forward` in `GDM/models/layers/gat_conv.py`), or the published weights give different predictions.
-- **`OMP_NUM_THREADS`**: currently commented out in `dismantler.py` L80 — may need re-enabling for reproducibility on multi-core systems.
+- **`OMP_NUM_THREADS`**: currently commented out in `dismantler.py` — may need re-enabling for reproducibility on multi-core systems.
 - **Multiprocessing**: uses `spawn` start method (required for CUDA compatibility). Uses `deadpool.Deadpool` if available, else `ProcessPoolExecutor`.
 - **FINDER**: requires TensorFlow 1.15 (no longer available in modern environments). Integration pending; may require rewrite to TF2/PyTorch.
 - **Reinsertion subprocess sort bug**: the `reinsertion` binary's `sort_nodes_by_degree` function has off-by-one errors (`degree(i+1, g)` and `W[nodes[i]-1]`) because the BGL graph with `vecS` is 0-indexed. Affects sort ORDER only (strategy ≠ 0), not the SET of selected nodes. The graph-tool C++ extension (`libreinsertion_gt.so`) does NOT have this bug.
@@ -93,7 +94,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 - **Bond percolation (edge dismantling)**: current framework supports site percolation (node removal) only. `edge_dismantling/` (CoreHS, eGDM, heuristics) is WIP for bond percolation support. `common/from_node_to_edge.py` provides the transformation decorator.
 - **C++ extension migration**: replace subprocess-based C++ integrations with Boost.Python compiled modules for in-process execution, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
-- **Parquet migration completion**: replace all remaining `start_df_writer` calls with `ParquetDataFrameWriter` context manager. Fix plot/table scripts for Parquet compatibility.
+- **Storage migration completion**: move GDM, CoreGDM and `heuristics/dismantler.py` to `RunStore`, with grids in `results/grids/<method>/<experiment>/`, and import the old results.
 - **Old storage format conversion**: build a converter for legacy CSV files where LCC was stored as fraction (`lcc_size / network_size`) to new absolute-count format.
 - **FINDER modernization**: port from TensorFlow 1.15 to a supported framework.
 - **Reinsertion subprocess bug fix**: fix the `sort_nodes_by_degree` off-by-one in `greedy_reinsertion/reinsertion.cpp` (use `degree(i, g)` and `W[nodes[i]]`). Requires regression tests.
@@ -114,7 +115,8 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 | Decorator definitions | `network_dismantling/_sorters.py` |
 | Dismantler strategies + wrapper | `network_dismantling/common/dismantlers.py` |
 | Removal dataclass | `network_dismantling/common/removal.py` |
-| Parquet storage | `network_dismantling/common/storage/pandas/parquet.py` |
+| Results storage | `network_dismantling/common/storage/run_store.py`, `run_identity.py`, `run_frame.py` |
+| Legacy Parquet storage | `network_dismantling/common/storage/pandas/parquet.py` |
 | Graph loading | `network_dismantling/common/loaders.py`, `common/dataset_providers.py` |
 | C++ fast dismantler | `network_dismantling/common/external_dismantlers/` |
 | Greedy reinsertion (canonical) | `network_dismantling/greedy_reinsertion/` |

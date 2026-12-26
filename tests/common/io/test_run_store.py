@@ -239,3 +239,13 @@ def test_provenance():
 
     assert provenance["numpy"] == np.__version__
     assert "commit" in provenance
+
+
+def test_compaction_waits_for_enough_parts(tmp_path):
+    store = RunStore(tmp_path)
+    for candidate in range(3):
+        store.append([make_run(candidate)])
+
+    assert store.compact(min_parts=4) == 0
+    assert store.compact(min_parts=3) == 3
+    assert len(store.read()) == 3

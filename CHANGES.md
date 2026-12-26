@@ -19,6 +19,20 @@
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.
 - GDM+R and CoreGDM+R keep the order chosen by the model, as in the 2023 results. Since June 2024 the nodes were sorted by degree.
 
+## Results Directory
+
+- `dismantler.py` saves the results in a directory (`-o`, default `results/runs/`) instead of a single file. Every run is written as soon as it ends, so that an interruption never damages the results. Paths to `.csv` and `.parquet` files are rejected.
+- Runs are identified by the content of the network, the method and the threshold. Networks with the same name are no longer mixed up.
+- Every run stores the versions of the software used and, for the reinsertion, the run it started from.
+- A method that fails does not stop the others. The exit code is 1 if any method failed.
+- If GDM finds more than one equally good run, only the first is stored.
+- `plot.py` and `table_output*.py` read the results directory as well as the previous Parquet files.
+- GDM and CoreGDM still save their grids in the previous format.
+
+### Bug Fixes
+- Interrupted executions can be resumed: runs without removals no longer stop the program.
+- `table_output.py` no longer fails when a label is renamed (e.g. Degree).
+
 ## Storage Migration: CSV → Parquet
 
 ### Parquet as Primary Storage

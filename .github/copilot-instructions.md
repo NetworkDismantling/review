@@ -17,7 +17,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ```
 
 - **Each algorithm lives in its own folder** (e.g., `network_dismantling/GND/`) with a `python_interface.py` written for interoperability. C++ algorithms are invoked via `subprocess` or compiled extensions.
-- **Auto-discovery**: `network_dismantling/__init__.py` uses `pkgutil.walk_packages` to import all modules ending with `*.python_interface` or `*.reinsertion_interface`, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts.
+- **Auto-discovery**: `network_dismantling/__init__.py` imports the `python_interface` and `reinsertion_interface` modules of every direct sub-package, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts. A missing third-party package makes a method unavailable (see `unavailable_modules`); any other import failure is logged as an error with its traceback.
 - **Registries**: `dismantling_methods` and `reinsertion_methods` in `__init__.py`. Each entry stores metadata (name, short_name, method_type, citation, etc.) in a `DismantlingMethod` or `ReinsertionMethod` instance respectively. Both classes are callable (delegate to their `.function`).
 - **`method_type`**: optional string on `DismantlingMethod` — e.g. `"heuristic"` for node-metric heuristics, `None` for ML/optimisation algorithms. Used for filtering and categorisation.
 - **`@dismantler_wrapper`** (in `common/dismantlers.py`) transforms a scoring function into a full orchestrator: calls the predictor, runs the dismantler strategy, computes AUC (via `scipy.integrate.simpson`), and returns a result dict.
@@ -30,9 +30,9 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ## Environment & Setup
 
 - **Pixi** manages the environment (conda deps including `graph-tool`, Boost, CMake).
-- PyTorch/PyG installed dynamically via `pixi run setup-pytorch` (auto-detects CUDA).
+- PyTorch/PyG are only in the `gdl` environment (`pixi run -e gdl ...`), needed by GDM and CoreGDM. Pixi picks the CUDA or CPU build from the platforms declared in `pixi.toml`.
 - Local package: `pixi run install-local` (editable `pip install -e .`, requires activated env for `CONDA_PREFIX`).
-- All-in-one: `pixi run setup-all`.
+- After upgrading the environment, run `pixi run clean-build` and install again: compiled files keep pointing to the old libraries.
 - Tests: `pixi run test` (pytest).
 
 ## Development Conventions
@@ -81,7 +81,8 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 ## Known Issues & Workarounds
 
-- **OpenMP on macOS**: PyTorch import can fail due to OpenMP conflict with NumPy. Workaround: `import numpy` before `import torch` (see `setup_pytorch.py` L146–149).
+- **OpenMP on macOS**: PyTorch import can fail due to OpenMP conflict with NumPy. Workaround: `import numpy` before `import torch`. With the official PyTorch wheels the import order does not help: graph-tool and PyTorch abort in the same process, hence the conda-forge build.
+- **PyG and `flow`**: since version 2.5 PyG reads a `(left, right)` tuple given to `propagate` as `(_j, _i)` whatever `flow` is. Pass separate tensors instead (see `GATConv.forward` in `GDM/models/layers/gat_conv.py`), or the published weights give different predictions.
 - **`OMP_NUM_THREADS`**: currently commented out in `dismantler.py` L80 — may need re-enabling for reproducibility on multi-core systems.
 - **Multiprocessing**: uses `spawn` start method (required for CUDA compatibility). Uses `deadpool.Deadpool` if available, else `ProcessPoolExecutor`.
 - **FINDER**: requires TensorFlow 1.15 (no longer available in modern environments). Integration pending; may require rewrite to TF2/PyTorch.

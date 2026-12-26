@@ -130,14 +130,14 @@ pixi run -e gdl install-local   # Same, with PyTorch: only needed by GDM and Cor
 - ✅ Single command setup (no multiple conda environments)
 - ✅ Cross-platform support (Linux, macOS, Windows WSL)
 
-> Expected time for this step: 10-20 minutes
+> The compilation takes less than a minute. The rest of the time depends on the download of the dependencies.
 
 ---
 
 <details>
 <summary><b>Legacy Setup (Manual Conda - Click to Expand)</b></summary>
 
-> ⚠️ **Note**: The manual Conda setup is still supported but more complex.  
+> ⚠️ **Note**: These instructions refer to the code released with the review. The current version requires Python 3.14 and is only tested with Pixi.  
 > The main issues with the old approach:
 > - Requires multiple environments for different algorithms
 > - Hardcoded PyTorch/CUDA versions

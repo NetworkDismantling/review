@@ -9,10 +9,23 @@
 
 ### Build
 - The local package is compiled in a separate step, after the environment is activated: `pixi run install-local`, or `pixi run -e gdl install-local` with PyTorch.
+- `pyproject.toml` (scikit-build-core and CMake) replaces `setup.py` and the setup hooks. The package is installed as `network-dismantling-bench`; the import name is still `network_dismantling`.
+- **After updating an existing checkout, run `pixi run install-local` again.**
 
 ### Removed
 - `setup_pytorch.py`, `SETUP_GUIDE.md`, and the `setup-pytorch` and `setup-all` tasks.
 - Multiple Pixi features (`cpu`, `cuda-12-8`, `rocm`) and hardcoded PyTorch/PyG URLs.
+- `setup.py`, `_setup_hook.py` and the `setup_hook.py` files.
+- The compiled `greedy_reinsertion/reinsertion` binary, which was tracked by mistake.
+
+## Compiled Core and Dismantlers
+
+- New compiled core (`src/core/`, module `network_dismantling._core`), based on nanobind. It keeps the connected components up to date while the nodes are removed, by visiting only the smaller fragments of the component that breaks. It replaces `common/external_dismantlers/` and the bundled robin-map.
+- The two dismantlers have the same names everywhere: `threshold_dismantler` removes the nodes in the given order, `lcc_threshold_dismantler` skips those outside the largest connected component (LCC). Import them from `common/static_dismantlers.py` for an order known in advance, or from `common/dismantlers.py` for one computed step by step.
+- `evaluate_removals` (`common/evaluation.py`) computes the AUC and the peak of the second largest component (SLCC) of every run. Before, each method had its own copy of the code.
+- Removed nodes no longer count as components of size 1: the SLCC is 0, and not 1, when only one component is left. Nodes removed, LCC and AUC do not change.
+- `lcc_threshold_dismantler`: if more components tie as the largest, the next node in the order that belongs to any of them is removed. Before, the choice depended on the internal state.
+- Removed `kcore_lcc_threshold_dismantler`, which was unused and did not work.
 
 ## Results of GDM and CoreGDM
 

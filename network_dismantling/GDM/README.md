@@ -136,44 +136,7 @@ to the GAT layers that break compatibility with our models, even though no error
 More information can be found [here](https://github.com/rusty1s/pytorch_geometric/issues/1755#issuecomment-784990887).
 ***To reproduce our results, please stick with version v1.1.2.***
 
-Before installing our package, ensure that you have g++ installed in order to compile our external dismantler. In our
-environment, we tested using g++-9.
-
-Lastly, install our package with pip:
-
-```bash
-cd GDM
-pip install -e . -vv
-```
-
-The dismantler build command is run during this step, so no further action should be required.
-If you get any compilation error message, you can manually check if the dependencies for
-the [Tessil's robin-map](https://github.com/Tessil/robin-map.git) are met by running the official test scripts as
-follows.
-
-```bash
-git clone https://github.com/Tessil/robin-map.git
-cd robin-map
-git reset --hard 5c6b2e5c55239999f989e996bcede0e1f46056f7
-cd tests
-mkdir build
-cd build
-cmake ..
-cmake --build .
-./tsl_robin_map_tests
-```
-
-The robin-map is a data-structure our dismantler depends on and we redistribute it with our code. If you wish to check
-them out, keep in mind that in our tests we use revision _5c6b2e5c55239999f989e996bcede0e1f46056f7_.
-For any issue with the robin-map we refer to the official GitHub page linked above.
-
-To manually compile the dismantler (e.g., build failed during the pip install)
-
-```bash
-cd network_dismantling/common/external_dismantlers/
-make clean
-make
-```
+Lastly, install our package, which also compiles its C++ code, as detailed in the [main README](../../README.md#setup).
 
 ## Uncompress the dataset
 

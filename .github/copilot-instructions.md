@@ -10,8 +10,9 @@ Published for the research community: code quality, clarity, and correctness are
 
 ```
 dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
-                     →  common/dismantlers.py (threshold/lcc strategies)
-                     →  common/external_dismantlers/ (C++ .so, CMake)
+                     →  common/static_dismantlers.py (order known in advance), common/dismantlers.py (step by step)
+                     →  src/core/ (C++ core, module network_dismantling._core, nanobind)
+                     →  common/evaluation.py (metrics of a removal sequence)
                      →  greedy_reinsertion/ (shared reinsertion module, CMake)
                      →  common/storage/run_store.py (RunStore, one Parquet part per run)
 ```
@@ -20,7 +21,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - **Auto-discovery**: `network_dismantling/__init__.py` imports the `python_interface` and `reinsertion_interface` modules of every direct sub-package, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts. A missing third-party package makes a method unavailable (see `unavailable_modules`); any other import failure is logged as an error with its traceback.
 - **Registries**: `dismantling_methods` and `reinsertion_methods` in `__init__.py`. Each entry stores metadata (name, short_name, method_type, citation, etc.) in a `DismantlingMethod` or `ReinsertionMethod` instance respectively. Both classes are callable (delegate to their `.function`).
 - **`method_type`**: optional string on `DismantlingMethod` — e.g. `"heuristic"` for node-metric heuristics, `None` for ML/optimisation algorithms. Used for filtering and categorisation.
-- **`@dismantler_wrapper`** (in `common/dismantlers.py`) transforms a scoring function into a full orchestrator: calls the predictor, runs the dismantler strategy, computes AUC (via `scipy.integrate.simpson`), and returns a result dict.
+- **`@dismantler_wrapper`** (in `common/dismantlers.py`) transforms a scoring function into a full orchestrator: calls the predictor, runs the dismantler strategy, computes the metrics with `evaluate_removals`, and returns a result dict.
 - **Heuristics integration**: node-metric heuristics (degree, eigenvector centrality, PageRank, betweenness, random) are registered via `heuristics/python_interface.py` using `@dismantling_method(method_type="heuristic")` + `@dismantler_wrapper`. The scoring functions live in `heuristics/sorters.py`.
 - **Graphs**: always `graph_tool.Graph`, undirected, with `vertex_properties["static_id"]` (int, original index) and `graph_properties["filename"]`. Directed graphs are auto-converted with a warning.
 - **Removal**: frozen `dataclass` with slots (`removal_num`, `node_id`, `prediction`, `lcc_size`, `slcc_size`). Values are **absolute counts**, not fractions.
@@ -33,7 +34,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 - **Pixi** manages the environment (conda deps including `graph-tool`, Boost, CMake).
 - PyTorch/PyG are only in the `gdl` environment (`pixi run -e gdl ...`), needed by GDM and CoreGDM. Pixi picks the CUDA or CPU build from the platforms declared in `pixi.toml`.
-- Local package: `pixi run install-local` (editable `pip install -e .`, requires activated env for `CONDA_PREFIX`).
+- Local package: `pixi run install-local` (editable, scikit-build-core, requires activated env for `CONDA_PREFIX`). Run it again after changing C++ code, or after moving or deleting Python modules: the list of the modules is a snapshot.
 - After upgrading the environment, run `pixi run clean-build` and install again: compiled files keep pointing to the old libraries.
 - Tests: `pixi run test` (pytest).
 
@@ -59,8 +60,8 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 
 - Framework: **pytest**, test files in `tests/`.
 - Critical features require **extensive tests** by default.
-- Use `tempfile.TemporaryDirectory` for file-based tests; clear C++ cache (`cpp_cache.clear()`) in `autouse` fixtures.
-- Test naming: `test_<module>_<behavior>.py`. See `tests/test_dismantler_comparison.py` for the pattern of comparing Python vs C++ dismantlers on varied graph topologies (mid-sized, disconnected, complete, star, random).
+- Use `tempfile.TemporaryDirectory` for file-based tests.
+- Test naming: `test_<module>_<behavior>.py`. `tests/test_dismantlers.py` checks the dismantlers against an independent reference on varied graph topologies (disconnected, complete, star, random): follow the same pattern for compiled code.
 
 ## Storage Migration (In Progress)
 
@@ -74,11 +75,12 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ## C++ Integration Patterns
 
 - **Subprocess pattern** (CoreHD, CI, EI, EGND, Decycler): writes graph to temp file → invokes compiled binary → reads result from temp file. Compilation triggered on-the-fly via CMake (or `make` for legacy algorithms). Use `logging` module and `LogPipe` (never `print()`) for subprocess output. For temporary files, use `tempfile.NamedTemporaryFile` with `delete=False` (Windows compatibility) and ensure cleanup.
-- **Compiled extension — dismantler** (`common/external_dismantlers/`): CMake → `dismantler.so`, exposes `thresholdDismantler`, `lccThresholdDismantler`, and `Graph` class to Python. Uses a global cache with `deepCopy()`.
+- **Compiled core** (`src/core/`, nanobind): `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time) and `lcc_threshold_dismantler` (whole sequence in one call). Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
+- **Dismantlers**: `threshold_dismantler` removes the nodes in the given order, `lcc_threshold_dismantler` skips those outside the LCC. The choice belongs to each method, as its authors defined it: do not change it to compare the methods. Both exist for orders known in advance (`common/static_dismantlers.py`) and computed step by step (`common/dismantlers.py`).
 - **Compiled extension — reinsertion** (`greedy_reinsertion/`): CMake → `libreinsertion_gt.so` (graph-tool Boost.Python module) + `reinsertion` subprocess binary. Two targets in one `CMakeLists.txt`. The graph-tool extension operates in-process on `graph_tool.Graph` objects; the binary is the fallback.
-- **Migration target**: subprocess-based C++ algorithms should be migrated to Boost.Python compiled extensions (like `external_dismantlers/` or `greedy_reinsertion/`) for better performance. Requires extensive testing — behavior must not change (unless fixing bugs).
+- **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, listed in the root `CMakeLists.txt`. Requires extensive testing against the current results: behavior must not change (unless fixing bugs).
 - **Node indexing**: Python is 0-indexed; many C++ extensions use 1-indexed — watch for `+1`/`-1` at boundaries.
-- Setup hooks (`_setup_hook.py`) let each submodule define its own build step, executed during `pip install -e .`.
+- The root `CMakeLists.txt` compiles the core and `greedy_reinsertion/`. The algorithms with a Makefile are still compiled at the first use.
 - `graph-tool` integration: the libraries is written in C++ and exposes a Python interface via Boost.Python. For C++ extensions that use `graph-tool`, the recommended approach is to compile them as Boost.Python modules that can be imported directly in Python (like `libreinsertion_gt.so`), rather than using subprocesses. This allows direct manipulation of `graph_tool.Graph` objects without serialization overhead. If subprocesses are necessary (e.g., for legacy code), ensure that the graph is written to disk in a format that preserves all necessary properties (e.g., using `graph_tool.save_graph()`) and read back correctly.
 
 ## Known Issues & Workarounds
@@ -93,7 +95,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ## Future Directions
 
 - **Bond percolation (edge dismantling)**: current framework supports site percolation (node removal) only. `edge_dismantling/` (CoreHS, eGDM, heuristics) is WIP for bond percolation support. `common/from_node_to_edge.py` provides the transformation decorator.
-- **C++ extension migration**: replace subprocess-based C++ integrations with Boost.Python compiled modules for in-process execution, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
+- **C++ extension migration**: replace the subprocess-based C++ integrations with nanobind modules, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
 - **Storage migration completion**: move GDM, CoreGDM and `heuristics/dismantler.py` to `RunStore`, with grids in `results/grids/<method>/<experiment>/`, and import the old results.
 - **Old storage format conversion**: build a converter for legacy CSV files where LCC was stored as fraction (`lcc_size / network_size`) to new absolute-count format.
 - **FINDER modernization**: port from TensorFlow 1.15 to a supported framework.
@@ -113,12 +115,14 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 | CLI entry point | `network_dismantling/dismantler.py` |
 | Algorithm registry & auto-discovery | `network_dismantling/__init__.py` |
 | Decorator definitions | `network_dismantling/_sorters.py` |
-| Dismantler strategies + wrapper | `network_dismantling/common/dismantlers.py` |
+| Step-by-step dismantlers + wrapper | `network_dismantling/common/dismantlers.py` |
+| Dismantlers for a known order | `network_dismantling/common/static_dismantlers.py` |
+| Metrics of a removal sequence | `network_dismantling/common/evaluation.py` |
 | Removal dataclass | `network_dismantling/common/removal.py` |
 | Results storage | `network_dismantling/common/storage/run_store.py`, `run_identity.py`, `run_frame.py` |
 | Legacy Parquet storage | `network_dismantling/common/storage/pandas/parquet.py` |
 | Graph loading | `network_dismantling/common/loaders.py`, `common/dataset_providers.py` |
-| C++ fast dismantler | `network_dismantling/common/external_dismantlers/` |
+| Compiled core | `src/core/`, `network_dismantling/common/core.py` |
 | Greedy reinsertion (canonical) | `network_dismantling/greedy_reinsertion/` |
 | Reinsertion backward-compat shim | `network_dismantling/common/reinsertion/` |
 | Heuristics (auto-registered) | `network_dismantling/heuristics/python_interface.py` |

@@ -1,0 +1,100 @@
+// Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+
+#include <cstdint>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "components.hpp"
+#include "dismantlers.hpp"
+#include "graph.hpp"
+
+namespace nb = nanobind;
+using namespace nb::literals;
+
+namespace {
+
+using EdgeArray = nb::ndarray<const std::int64_t, nb::shape<-1, 2>, nb::c_contig, nb::device::cpu>;
+using NodeArray = nb::ndarray<const std::int64_t, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+
+/// Give the vector to NumPy, without copying it.
+nb::ndarray<nb::numpy, std::int64_t, nb::ndim<1>> to_numpy(std::vector<std::int64_t>&& values) {
+    auto* owned = new std::vector<std::int64_t>(std::move(values));
+    nb::capsule owner(owned, [](void* pointer) noexcept {
+        delete static_cast<std::vector<std::int64_t>*>(pointer);
+    });
+    return {owned->data(), {owned->size()}, owner};
+}
+
+ndbench::Node checked_node(const ndbench::Components& components, std::int64_t node) {
+    if (node < 0 || static_cast<std::size_t>(node) >= components.num_nodes()) {
+        throw nb::index_error("the node does not exist");
+    }
+    return static_cast<ndbench::Node>(node);
+}
+
+}  // namespace
+
+NB_MODULE(_core, m) {
+    m.doc() = "Compiled core: graph, incremental connected components and dismantlers.";
+
+    nb::class_<ndbench::Graph>(
+        m, "Graph",
+        "Immutable undirected graph. Nodes are the integers from 0 to num_nodes - 1.")
+        .def(
+            "__init__",
+            [](ndbench::Graph* self, std::int64_t num_nodes, EdgeArray edges) {
+                new (self) ndbench::Graph(num_nodes, {edges.data(), edges.size()});
+            },
+            "num_nodes"_a, "edges"_a,
+            "Build the graph from an (M, 2) array. Self-loops and parallel edges are accepted.")
+        .def_prop_ro("num_nodes", &ndbench::Graph::num_nodes)
+        .def_prop_ro("num_edges", &ndbench::Graph::num_edges);
+
+    nb::class_<ndbench::Components>(
+        m, "Components",
+        "Connected components of a graph whose nodes are removed one at a time.\n\n"
+        "Removed nodes do not belong to any component. The cost of a removal depends on the\n"
+        "size of the smaller fragments, not on the size of the network.")
+        .def(nb::init<const ndbench::Graph&>(), "graph"_a, nb::keep_alive<1, 2>())
+        .def(
+            "remove",
+            [](ndbench::Components& self, std::int64_t node) {
+                self.remove(checked_node(self, node));
+            },
+            "node"_a, "Remove a node. Raise ValueError if it was already removed.")
+        .def(
+            "in_lcc",
+            [](const ndbench::Components& self, std::int64_t node) {
+                return self.in_lcc(checked_node(self, node));
+            },
+            "node"_a,
+            "Whether the node belongs to a largest component. Several components of the same\n"
+            "size are all the largest.")
+        .def_prop_ro("lcc_size", &ndbench::Components::lcc_size,
+                     "Size of the largest component.")
+        .def_prop_ro("slcc_size", &ndbench::Components::slcc_size,
+                     "Size of the second largest component, 0 if there is none.");
+
+    m.def(
+        "lcc_threshold_dismantler",
+        [](const ndbench::Graph& graph, NodeArray order, std::int64_t stop_condition) {
+            ndbench::Removals removals;
+            {
+                nb::gil_scoped_release release;
+                removals = ndbench::lcc_threshold_dismantler(graph, {order.data(), order.size()},
+                                                             stop_condition);
+            }
+            return nb::make_tuple(to_numpy(std::move(removals.nodes)),
+                                  to_numpy(std::move(removals.lcc_sizes)),
+                                  to_numpy(std::move(removals.slcc_sizes)));
+        },
+        "graph"_a, "order"_a, "stop_condition"_a,
+        "Remove the nodes in the given order, skipping those outside the largest component.\n\n"
+        "At every step the node removed is the first in the order that belongs to a component\n"
+        "of maximum size. Stop when the largest component is not larger than stop_condition.\n\n"
+        "Return three arrays: the removed nodes, and the sizes of the largest and of the second\n"
+        "largest component after each removal.");
+}

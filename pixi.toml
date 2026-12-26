@@ -69,6 +69,11 @@ libboost-python-devel = ">=1.90.0,<2"
 
 # Build tools
 cmake = ">=4.5.1,<5"
+# Compiler 2.0 is not available together with PyTorch for CUDA 12
+cxx-compiler = ">=1.11.0,<3"
+nanobind = ">=3.1.0,<4"
+ninja = ">=1.13.2,<2"
+scikit-build-core = ">=1.2.1,<2"
 
 # Testing
 pytest = ">=9.2.0,<10"
@@ -84,10 +89,8 @@ pixi-pycharm = ">=0.0.13,<0.0.14"
 # PyPI-only packages
 deadpool-executor = ">=2026.11.4, <2027"
 
-# NOTE: Local package (NetworkDismantling) is NOT installed here!
-# It must be installed AFTER the environment is ready using: pixi run install-local
-# This is because setup.py requires graph-tool, Boost, and other conda dependencies
-# to be available in an activated environment (CONDA_PREFIX must be set for Makefiles).
+# NOTE: the local package is not installed here, but with: pixi run install-local
+# Its compiled parts are built against graph-tool and Boost, thus in the activated environment.
 
 # ============================================================================
 # Graph deep learning (GDM, CoreGDM)
@@ -129,5 +132,5 @@ info = { cmd = "python -c \"import sys, graph_tool, network_dismantling as nd; p
 # === Maintenance ===
 clean-cache = "rm -rf .pixi/envs/*/lib/python*/site-packages/__pycache__"
 # Run it after upgrading the environment: `make` does not notice that the libraries have changed.
-clean-build = { cmd = "find network_dismantling -name Makefile -not -path '*/build/*' -execdir make clean ';' && find network_dismantling '(' -name '*.o' -o -name '*.so' ')' -delete && find network_dismantling -type d -name build -prune -exec rm -rf {} +", description = "Remove the compiled artifacts of the package" }
+clean-build = { cmd = "find network_dismantling -name Makefile -not -path '*/build/*' -execdir make clean ';' && find network_dismantling '(' -name '*.o' -o -name '*.so' ')' -delete && find network_dismantling -type d -name build -prune -exec rm -rf {} + && rm -rf build", description = "Remove the compiled artifacts of the package" }
 

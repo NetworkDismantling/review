@@ -10,14 +10,14 @@ from typing import Any, Callable, Generator, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 from graph_tool import Graph
-from scipy.integrate import simpson
 from tqdm.auto import tqdm
 
 from network_dismantling.common.dataset_providers import list_files, init_network_provider
 from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.dismantlers import threshold_dismantler
-from network_dismantling.common.external_dismantlers.lcc_threshold_dismantler import \
-    threshold_dismantler as external_threshold_dismantler
+from network_dismantling.common.evaluation import evaluate_removals
+from network_dismantling.common.static_dismantlers import \
+    threshold_dismantler as static_threshold_dismantler
 from network_dismantling.common.storage.pandas.parquet import ParquetDataFrameWriter
 from network_dismantling.heuristics import sorters
 
@@ -219,10 +219,9 @@ def main(args: argparse.Namespace) -> None:
                         continue
 
                     if mode:
-                        # External (fast) C++ dismantler.
-                        # WARNING: It won't work if you try to remove nodes that only have self loops in the original network.
+                        # Compiled (fast) dismantler
                         generator = get_predictions
-                        dismantler = external_threshold_dismantler
+                        dismantler = static_threshold_dismantler
 
                         # generator = static_generator
                         # dismantler = threshold_dismantler
@@ -233,7 +232,6 @@ def main(args: argparse.Namespace) -> None:
                         else:
                             generator = dynamic_generator
 
-                        # dismantler = external_iterative_threshold_dismantler
                         dismantler = threshold_dismantler
 
                     print("Dismantling {} according to {}. Aiming to LCC size {} ({})".format(name,
@@ -247,17 +245,12 @@ def main(args: argparse.Namespace) -> None:
                                                                            stop_condition=stop_condition,
                                                                            )
 
-                    peak_slcc = max(removals, key=lambda r: r.slcc_size)
-
                     run = {
                         "network": name,
                         "removals": np.array(removals, dtype=object),
-                        "slcc_peak_at": peak_slcc.removal_num,
-                        "lcc_size_at_peak": peak_slcc.lcc_size,
-                        "slcc_size_at_peak": peak_slcc.slcc_size,
+                        **evaluate_removals(removals),
                         "heuristic": heuristic,
                         "static": mode,
-                        "r_auc": simpson([r.lcc_size for r in removals], dx=1)
                     }
 
                     runs.append(run)

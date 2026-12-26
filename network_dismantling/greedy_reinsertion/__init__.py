@@ -9,7 +9,7 @@ Two interchangeable back-ends are provided:
 
 1. **Graph-tool C++ extension** (``libreinsertion_gt.so``): operates directly
    on :class:`graph_tool.Graph` objects — no temp files, no subprocess.
-   Preferred when available.  Build with ``cmake --build build``.
+   Preferred when available.  Built when the package is installed.
 
 2. **Subprocess** (``reinsertion`` binary): writes graph to a temp file,
    invokes the compiled C++ binary, reads back results.  Always available

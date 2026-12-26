@@ -26,7 +26,6 @@ from random import seed
 import numpy as np
 import torch
 from graph_tool import Graph
-from scipy.integrate import simpson
 from torch_geometric import seed_everything
 from torch_geometric.data import Data
 
@@ -34,8 +33,9 @@ from network_dismantling.GDM.config import all_features, threshold
 from network_dismantling.GDM.dataset_providers import storage_provider, prepare_graph
 from network_dismantling.GDM.predictors import static_predictor, get_predictions, lcc_static_predictor
 from network_dismantling.common.dismantlers import lcc_peak_dismantler
-from network_dismantling.common.external_dismantlers.lcc_threshold_dismantler import \
-    lcc_threshold_dismantler as external_lcc_threshold_dismantler, threshold_dismantler as external_threshold_dismantler
+from network_dismantling.common.evaluation import evaluate_removals
+from network_dismantling.common.static_dismantlers import \
+    lcc_threshold_dismantler as static_lcc_threshold_dismantler, threshold_dismantler as static_threshold_dismantler
 from network_dismantling.common.multiprocessing import clean_up_the_pool
 
 
@@ -128,11 +128,11 @@ def test(args, model, networks_provider, print_model=True, logger=logging.getLog
         if args.lcc_only:
             # dismantler = lcc_threshold_dismantler
 
-            dismantler = external_lcc_threshold_dismantler
+            dismantler = static_lcc_threshold_dismantler
         else:
             # dismantler = threshold_dismantler
 
-            dismantler = external_threshold_dismantler
+            dismantler = static_threshold_dismantler
 
     if args.static_dismantling:
         if args.lcc_only:
@@ -207,19 +207,12 @@ def test(args, model, networks_provider, print_model=True, logger=logging.getLog
 
             removals, prediction_time, dismantle_time = dismantler(network, predictor, generator_args, stop_condition)
 
-            peak_slcc = max(removals, key=lambda r: r.slcc_size)
-
             run = {
                 "network": filename,
 
                 "removals": np.array(removals, dtype=object),
 
-                "slcc_peak_at": peak_slcc.removal_num,
-                "lcc_size_at_peak": peak_slcc.lcc_size,
-                "slcc_size_at_peak": peak_slcc.slcc_size,
-
-                "r_auc": simpson([r.lcc_size for r in removals], dx=1),
-                "rem_num": len(removals),
+                **evaluate_removals(removals),
 
                 "prediction_time": prediction_time,
                 "dismantle_time": dismantle_time,

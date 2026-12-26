@@ -7,9 +7,7 @@ compiled C++ extension ``libreinsertion_gt.so`` directly on a
 The interface is compatible with :func:`reverse_greedy_reinsertion` (the
 subprocess-based implementation in ``reverse_greedy.py``).
 
-Build the extension with::
-
-    cd network_dismantling/greedy_reinsertion && mkdir -p build && cd build && cmake .. && make
+Built when the package is installed: ``pixi run install-local``.
 """
 
 import logging
@@ -82,7 +80,7 @@ def reverse_greedy_reinsertion_gt(
     if ext is None:
         raise ImportError(
             "C++ reinsertion extension (libreinsertion_gt) not compiled.  "
-            "Build the extension: cd greedy_reinsertion && mkdir -p build && cd build && cmake .. && make"
+            "Install the package again: pixi run install-local"
         )
 
     static_id = network.vertex_properties["static_id"]

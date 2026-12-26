@@ -31,14 +31,13 @@ from typing import Callable, Dict, Iterable, List, Optional, Union
 import numpy as np
 import pandas as pd
 from graph_tool import Graph
-from scipy.integrate import simpson
 from tqdm import tqdm
 
 from network_dismantling.common.data_structures import dotdict
 from network_dismantling.common.dataset_providers import init_network_provider
 from network_dismantling.common.storage.pandas.parquet import df_reader
-from network_dismantling.common.external_dismantlers.lcc_threshold_dismantler import lcc_threshold_dismantler, \
-    threshold_dismantler
+from network_dismantling.common.evaluation import evaluate_removals
+from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler
 from network_dismantling.common.helpers import extend_filename
 from network_dismantling.common.logging.pipe import LogPipe
 from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
@@ -65,9 +64,6 @@ run_columns = [
     "idx",
     "file",
 ]
-
-lcc_threshold_dismantler
-threshold_dismantler
 
 cached_networks: Dict[Path, str] = {}
 
@@ -313,16 +309,10 @@ def main(
                     logger=logger,
                 )
 
-                peak_slcc = max(removals, key=lambda r: r.slcc_size)
-
                 _run = {
                     "network": network_name,
                     "removals": np.array(removals, dtype=object),
-                    "slcc_peak_at": peak_slcc.removal_num,
-                    "lcc_size_at_peak": peak_slcc.lcc_size,
-                    "slcc_size_at_peak": peak_slcc.slcc_size,
-                    "r_auc": simpson(list(r.lcc_size for r in removals), dx=1),
-                    "rem_num": len(removals),
+                    **evaluate_removals(removals),
                     "threshold": threshold,
                 }
 

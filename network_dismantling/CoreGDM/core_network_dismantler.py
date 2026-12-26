@@ -26,7 +26,6 @@ import numpy as np
 import torch
 from graph_tool import Graph, GraphView, VertexPropertyMap
 from graph_tool.structure import kcore_decomposition, label_largest_component
-from scipy.integrate import simpson
 from torch_geometric import seed_everything
 from tqdm.auto import tqdm
 
@@ -35,6 +34,7 @@ from network_dismantling.GDM.network_dismantler import init_network_provider, \
     add_run_parameters, get_df_columns, train_wrapper
 from network_dismantling.GDM.training_data_extractor import training_data_extractor
 from network_dismantling.common.dismantlers import threshold_dismantler
+from network_dismantling.common.evaluation import evaluate_removals
 from network_dismantling.common.multiprocessing import clean_up_the_pool
 
 get_df_columns
@@ -323,14 +323,17 @@ def test(args, model, early_stopping_dict: dict = None, networks_provider=None, 
                                                                logger=logger,
                                                                )
 
-        best_dismantling = removals[-1]
+        # The dismantler appends a removal with negative values when it gives up
+        is_complete = removals[-1].removal_num > 0
+        if is_complete:
+            metrics = evaluate_removals(removals)
+        else:
+            metrics = dict.fromkeys(
+                ["rem_num", "r_auc", "slcc_peak_at", "lcc_size_at_peak", "slcc_size_at_peak"],
+                np.inf,
+            )
 
-        r_auc = simpson(list(r.lcc_size for r in removals), dx=1)
-        rem_num = best_dismantling.removal_num
-        # rem_num = len(removals)
-        min_lcc_size = best_dismantling.lcc_size
-
-        if 0 <= min_lcc_size <= stop_condition:
+        if is_complete and removals[-1].lcc_size <= stop_condition:
             # logger.debug("UPDATING EARLY STOPPING VALUES")
 
             default_value = early_stopping_dict.get(filename, {
@@ -338,25 +341,18 @@ def test(args, model, early_stopping_dict: dict = None, networks_provider=None, 
                 "rem_num": np.inf
             })
             early_stopping_dict[filename] = {
-                "auc": min(default_value["auc"], r_auc),
-                "rem_num": min(default_value["rem_num"], rem_num),
+                "auc": min(default_value["auc"], metrics["r_auc"]),
+                "rem_num": min(default_value["rem_num"], metrics["rem_num"]),
             }
-
-        peak_slcc = max(removals, key=lambda r: r.slcc_size) if rem_num > 0 else None
 
         run = {
             "network": filename,
 
-            "removals": np.array(removals, dtype=object) if rem_num > 0 else np.array([], dtype=object),
-            "slcc_peak_at": peak_slcc.removal_num if peak_slcc else np.inf,
-            "lcc_size_at_peak": peak_slcc.lcc_size if peak_slcc else np.inf,
-            "slcc_size_at_peak": peak_slcc.slcc_size if peak_slcc else np.inf,
+            "removals": np.array(removals if is_complete else [], dtype=object),
+            **metrics,
 
-            "r_auc": r_auc if rem_num > 0 else np.inf,
-            "rem_num": rem_num if rem_num > 0 else np.inf,
-
-            "prediction_time": prediction_time if rem_num > 0 else np.inf,
-            "dismantle_time": dismantle_time if rem_num > 0 else np.inf,
+            "prediction_time": prediction_time if is_complete else np.inf,
+            "dismantle_time": dismantle_time if is_complete else np.inf,
         }
         add_run_parameters(args, run, model)
 

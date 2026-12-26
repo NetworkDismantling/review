@@ -199,6 +199,7 @@ dataset.tar.gz
 
 # Build files
 *.o
+/network_dismantling/greedy_reinsertion/reinsertion
 *.out
 
 
@@ -208,7 +209,8 @@ dataset.tar.gz
 # CMakelists
 
 CMakeLists.txt
-# Needed to build the native extension from a clean clone
+# Needed to build the native extensions from a clean clone
+!/CMakeLists.txt
 !network_dismantling/greedy_reinsertion/CMakeLists.txt
 
 # Xcode

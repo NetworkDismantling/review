@@ -1,0 +1,38 @@
+[build-system]
+requires = ["scikit-build-core>=1.2", "nanobind>=3.1"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "network-dismantling-bench"
+version = "2.0.0.dev0"
+description = "Benchmark of network dismantling algorithms"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Marco Grassia" }]
+requires-python = ">=3.14"
+# graph-tool is required too, but it is not on PyPI: it comes from conda-forge (see pixi.toml).
+# GDM and CoreGDM also need PyTorch and PyTorch Geometric.
+dependencies = [
+    "deadpool-executor",
+    "dill",
+    "matplotlib",
+    "networkx",
+    "numpy",
+    "pandas",
+    "parse",
+    "pyarrow",
+    "scipy",
+    "seaborn",
+    "tqdm",
+]
+
+[project.urls]
+Repository = "https://github.com/NetworkDismantling/review"
+Paper = "https://doi.org/10.1038/s42254-023-00676-y"
+
+[tool.scikit-build]
+minimum-version = "1.2"
+build-dir = "build/{wheel_tag}"
+cmake.build-type = "Release"
+wheel.packages = ["network_dismantling"]

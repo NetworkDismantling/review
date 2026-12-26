@@ -213,3 +213,11 @@ elseif(WIN32)
         ${GRAPH_TOOL_CORE_LIB}
     )
 endif()
+
+# ===================================================================
+# Installation (scikit-build-core, see the CMakeLists.txt in the root)
+# ===================================================================
+if(SKBUILD)
+    install(TARGETS libreinsertion_gt LIBRARY DESTINATION network_dismantling/greedy_reinsertion)
+    install(TARGETS reinsertion RUNTIME DESTINATION network_dismantling/greedy_reinsertion)
+endif()

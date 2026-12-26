@@ -362,14 +362,17 @@ def _discover_methods() -> list[str]:
     Returns:
         The names of the imported modules.
     """
+    # Not `__path__`: an editable installation adds the folder of the compiled modules to it
+    package_folder = Path(__file__).resolve().parent
+
     imported = []
-    for package in pkgutil.iter_modules(__path__):
+    for package in pkgutil.iter_modules([str(package_folder)]):
         if not package.ispkg or package.name.startswith("_"):
             continue
 
         for name in _DISCOVERY_NAMES:
             module_name = f"{__name__}.{package.name}.{name}"
-            if not (Path(__path__[0]) / package.name / f"{name}.py").is_file():
+            if not (package_folder / package.name / f"{name}.py").is_file():
                 continue
 
             try:

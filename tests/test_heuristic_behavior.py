@@ -6,7 +6,7 @@ the @dismantling_method + @dismantler_wrapper decorators produce correct
 and consistent results on known networks (Zachary karate club, small
 synthetic graphs, etc.).
 
-These are NOT comparisons between implementations (see test_dismantler_comparison.py)
+These are NOT comparisons between implementations (see test_dismantlers.py)
 but rather regression tests that validate each method's output properties.
 """
 
@@ -17,9 +17,6 @@ from graph_tool import Graph
 from graph_tool.collection import data as gt_collection
 from graph_tool.generation import complete_graph, random_graph
 
-from network_dismantling.common.external_dismantlers.lcc_threshold_dismantler import (
-    cache as cpp_cache,
-)
 from network_dismantling.common.removal import Removal
 
 logger = logging.getLogger(__name__)
@@ -28,14 +25,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-@pytest.fixture(autouse=True)
-def clear_cpp_cache():
-    """Clear the C++ graph cache before each test."""
-    cpp_cache.clear()
-    yield
-    cpp_cache.clear()
-
 
 def _prepare_graph(g: Graph, name: str = "test") -> Graph:
     """Add static_id vertex property and graph metadata."""
@@ -376,3 +365,13 @@ class TestMethodMetadata:
         assert len(dismantling_methods) >= 5, (
             f"Only {len(dismantling_methods)} methods discovered: {list(dismantling_methods.keys())}"
         )
+
+    def test_no_method_is_broken(self):
+        """Methods may only be unavailable because a third-party package is missing."""
+        from network_dismantling import unavailable_modules
+
+        broken = {
+            module: reason for module, reason in unavailable_modules.items()
+            if not reason.startswith("No module named") or "network_dismantling" in reason
+        }
+        assert not broken

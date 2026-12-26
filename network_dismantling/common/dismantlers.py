@@ -5,7 +5,9 @@ the generator gets the network without the edges of the removed nodes. When all 
 scored in advance, :mod:`network_dismantling.common.static_dismantlers` is much faster.
 """
 import logging
+from datetime import timedelta
 from functools import wraps
+from time import time
 from typing import Callable, Dict, Tuple
 
 import numpy as np
@@ -18,7 +20,23 @@ from network_dismantling.common.removal import Removal, RemovalsList
 from network_dismantling.common.static_dismantlers import (
     threshold_dismantler as static_threshold_dismantler,
 )
-from network_dismantling.dismantler import get_predictions
+
+
+def get_predictions(
+        network: Graph,
+        sorting_function: Callable,
+        logger: logging.Logger = logging.getLogger("dummy"),
+        **kwargs,
+) -> tuple[np.ndarray, float]:
+    logger.debug("Calling the sorting function...")
+    start_time = time()
+
+    values = sorting_function(network, **kwargs)
+
+    time_spent = time() - start_time
+    logger.debug(f"Heuristics returned. Took {timedelta(seconds=time_spent)}")
+
+    return values, time_spent
 
 
 class _NodeRemover:

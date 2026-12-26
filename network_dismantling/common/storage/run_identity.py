@@ -73,7 +73,8 @@ def make_run_id(
         method: Registry key of the dismantling method.
         threshold: Target LCC size, as a fraction of the network size.
         parameters: Parameters of the method. Any JSON-compatible value.
-        reinsertion: Registry key of the reinsertion method, if any.
+        reinsertion: Key of the reinsertion with its parameters, if any. See
+            :attr:`network_dismantling.registry.MethodVariant.reinsertion_key`.
         seed: Random seed, if the method depends on it.
     """
     identity = canonical_json({

@@ -13,7 +13,7 @@ _EI_DIR = Path(__file__).resolve().parent
 executable = "exploimmun"
 
 
-def _explosive_immunization(
+def explosive_immunization_scores(
         network: Graph,
         stop_condition: int,
         sigma: int,
@@ -97,33 +97,22 @@ def _explosive_immunization(
     return output
 
 
-method_info = {
-    # "name": "Explosive Immunization",
-    # "short_name": "EI",
-    # "description": "Explosive Immunization",
-    "source": "https://github.com/pclus/explosive-immunization/",
-}
-
-
 @dismantling_method(
-    name=r"Explosive Immunization $\sigma=1$",
-    short_name=r"EI $\sigma=1$",
+    name="Explosive Immunization",
+    short_name="EI",
+    source="https://github.com/pclus/explosive-immunization/",
     includes_reinsertion=False,
-    # plot_color="",
-    **method_info,
+    parameters={"sigma": [1, 2], "candidates": [1000]},
 )
 @dismantler_wrapper
-def EI_s1(network, **kwargs):
-    return _explosive_immunization(network, candidates=1000, sigma=1, **kwargs)
+def ExplosiveImmunization(network: Graph, sigma: int, candidates: int, **kwargs):
+    return explosive_immunization_scores(network, sigma=sigma, candidates=candidates, **kwargs)
 
 
-@dismantling_method(
-    name=r"Explosive Immunization $\sigma=2$",
-    short_name=r"EI $\sigma=2$",
-    includes_reinsertion=False,
-    # plot_color="",
-    **method_info,
-)
-@dismantler_wrapper
-def EI_s2(network, **kwargs):
-    return _explosive_immunization(network, candidates=1000, sigma=2, **kwargs)
+for sigma in (1, 2):
+    ExplosiveImmunization.add_variant(
+        f"EI_s{sigma}",
+        parameters={"sigma": sigma, "candidates": 1000},
+        name=rf"Explosive Immunization $\sigma={sigma}$",
+        short_name=rf"EI $\sigma={sigma}$",
+    )

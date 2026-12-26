@@ -18,13 +18,8 @@
 
 import argparse
 import logging
-from ast import literal_eval
-from errno import ENOSPC
 from operator import itemgetter
-from os import remove, close
 from pathlib import Path
-from subprocess import run, CalledProcessError
-from tempfile import NamedTemporaryFile
 from time import time
 from typing import Callable, Dict, Iterable, List, Optional, Union
 
@@ -39,17 +34,9 @@ from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.evaluation import evaluate_removals
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler
 from network_dismantling.common.helpers import extend_filename
-from network_dismantling.common.logging.pipe import LogPipe
 from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
 from network_dismantling.common.storage.pandas.parquet import ParquetDataFrameWriter
-from network_dismantling.greedy_reinsertion.ordering import SORT_ORIGINAL
-
-folder = "network_dismantling/GDM/reinsertion/"
-cd_cmd = r"cd {} && ".format(folder)
-# GDM and CoreGDM keep the order chosen by the model, as in the published results. Sorting the
-# surviving nodes by degree gives a different LCC curve.
-reinsertion_strategy = SORT_ORIGINAL
-reinsertion_executable = "reinsertion"
+from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
 
 # Define run columns to match the runs
 run_columns = [
@@ -64,8 +51,6 @@ run_columns = [
     "idx",
     "file",
 ]
-
-cached_networks: Dict[Path, str] = {}
 
 
 def get_predictions(
@@ -97,66 +82,16 @@ def reinsert(
         stop_condition: int,
         logger: logging.Logger = logging.getLogger("dummy"),
 ) -> np.ndarray:
-    from network_dismantling.greedy_reinsertion import reverse_greedy_reinsertion
-
-    return reverse_greedy_reinsertion(
+    # GDM and CoreGDM keep the order chosen by the model, as in the published results. Sorting the
+    # nodes left by degree gives a different LCC curve.
+    return smallest_component(
         network=network,
         removals=removals,
         stop_condition=stop_condition,
-        sort_strategy=reinsertion_strategy,
+        ties="index",
+        order="original",
         logger=logger,
     )
-
-
-def get_network_file(network: Graph) -> str:
-    from tempfile import mkstemp
-
-    network_file_path = network.graph_properties.get("filepath", None)
-    cached_network_path = cached_networks.get(network_file_path, None)
-    if (cached_network_path is not None) and (Path(cached_network_path).exists()):
-        network_path = cached_network_path
-
-    else:
-        try:
-            try:
-                network_fd, network_path = mkstemp()
-            except OSError as e:
-                # If there is no space left on the device
-                #  remove the cached networks and try again
-                if e.errno == ENOSPC:
-                    cleanup_cache()
-
-                    network_fd, network_path = mkstemp()
-
-                else:
-                    raise e
-
-            static_id = network.vertex_properties["static_id"]
-
-            with open(network_path, "w+") as tmp:
-                for edge in network.edges():
-                    tmp.write(f"{static_id[edge.source()]} {static_id[edge.target()]}\n")
-
-            if network_file_path is not None:
-                cached_networks[network_file_path] = network_path
-
-        finally:
-            try:
-                close(network_fd)
-            except:
-                pass
-
-    return network_path
-
-
-def cleanup_cache():
-    for path in cached_networks.values():
-        try:
-            remove(path)
-        except:
-            pass
-
-    cached_networks.clear()
 
 
 def main(
@@ -346,8 +281,6 @@ def main(
                 # Write to parquet if writer is open
                 if parquet_writer is not None:
                     parquet_writer.write(run_df)
-
-        cleanup_cache()
 
     return all_runs
 

@@ -1,12 +1,12 @@
 from copy import deepcopy
 from logging import Logger, getLogger
-from typing import Union
 
 import numpy as np
 from graph_tool import Graph
 
 from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
+from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
 from network_dismantling.vertex_entanglement.VE import new_generate_beta
 
 method_info = {
@@ -102,7 +102,7 @@ def VertexEnt(G: Graph, belta=None,
         t = -b * eigValue
         S[i] = -sum(np.exp(t) * (t / np.log(2) - np.log2(Z_)) / Z_)
 
-    logger.debug(f"VE: done computing spectral entropy!")
+    logger.debug("VE: done computing spectral entropy!")
     if printLog:
         print(S)
 
@@ -210,32 +210,8 @@ def vertex_entanglement(network: Graph,
     return VE_cent
 
 
-@dismantling_method(
-    name=r"Vertex Entanglement + Reinsertion",
-    short_name=r"$\mathrm{VE}$ + R",
-
-    includes_reinsertion=True,
-    plot_color="#34eb46",
-
-    depends_on=vertex_entanglement,
-
-    **method_info,
+vertex_entanglement_reinsertion = vertex_entanglement.add_variant(
+    "vertex_entanglement_reinsertion",
+    reinsertion=smallest_component,
+    reinsertion_parameters={"ties": "index", "order": "degree"},
 )
-@dismantler_wrapper
-def vertex_entanglement_reinsertion(network: Graph,
-                                    stop_condition: int,
-
-                                    vertex_entanglement: Union[list, np.ndarray],
-
-                                    logger: Logger = getLogger("dummy"),
-                                    **kwargs):
-    from network_dismantling.greedy_reinsertion import reverse_greedy_reinsertion
-
-    predictions = reverse_greedy_reinsertion(
-        network=network,
-        removals=vertex_entanglement,
-        stop_condition=stop_condition,
-        logger=logger,
-    )
-
-    return predictions

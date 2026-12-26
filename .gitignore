@@ -211,7 +211,6 @@ dataset.tar.gz
 CMakeLists.txt
 # Needed to build the native extensions from a clean clone
 !/CMakeLists.txt
-!network_dismantling/greedy_reinsertion/CMakeLists.txt
 
 # Xcode
 *.dSYM/

@@ -18,13 +18,6 @@
 
 # TODO move the todos to the GitHub discussion and issues
 
-# TODO: Parameters:
-#       - allow to pass parameters to the heuristics
-#       - define a way to configure the parameters of the heuristics, and show information / errors
-#           if the parameters are not correct
-#       - allow heuristics to re-run the same network with different parameters
-#           and/or to complete some missing runs
-#       - when providing dependencies, check if the dependency was already run with the requested parameters!
 # TODO allow parallel execution of the heuristics
 # TODO improve pool performance by using a single pool for all the heuristics.
 #       Can we spawn a worker for each network and heuristic?
@@ -32,23 +25,19 @@
 #       Moreover, the network processing should be done only once anyway to avoid overhead...
 #       Plus, I really don't like the idea of having a ton of tasks submitted to the pool at the same time.
 #       I would like to submit them in batches.
-# TODO (big todo actually): it would be nice to use boost data structures and pass the data to the heuristics
-#       without using text edge lists.
 
 import argparse
 import logging
-from datetime import timedelta
 from logging.handlers import QueueHandler
 from pathlib import Path
-from time import time
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Union
 
 import numpy as np
 import pandas as pd
 import pyarrow.compute as pc
-from graph_tool import Graph
 from tqdm.auto import tqdm
 
+from network_dismantling import dismantling_methods, named_variants, reinsertion_methods, unavailable_modules
 from network_dismantling.common.logging import LogQueueManager, TqdmLoggingHandler
 from network_dismantling.common.removal import normalize_removals
 from network_dismantling.common.storage.run_identity import (
@@ -58,6 +47,7 @@ from network_dismantling.common.storage.run_identity import (
     network_hash,
 )
 from network_dismantling.common.storage.run_store import RunStore
+from network_dismantling.registry import MethodVariant, all_variants, select_variants
 
 try:
     from torch import multiprocessing, cuda
@@ -109,125 +99,78 @@ def pool_initializer(log_queue,
         tqdm.set_lock(lock)
 
 
-def get_predictions(
-        network: Graph,
-        sorting_function: Callable,
-        logger: logging.Logger = logging.getLogger("dummy"),
-        **kwargs,
-) -> tuple[np.ndarray, float]:
-    logger.debug(f"Calling the sorting function...")
-    start_time = time()
+def parse_variants(texts: Iterable[str]) -> List[MethodVariant]:
+    """Return the variants to run, without repetitions. See :mod:`network_dismantling.registry`.
 
-    values = sorting_function(network, **kwargs)
+    Raises:
+        ValueError: If a method does not exist or is not available, or the text is not valid.
+    """
+    variants = {}
+    for text in texts:
+        try:
+            selected = all_variants() if text == "all" else select_variants(text)
+        except KeyError as e:
+            message = f"{e} is not one of the available methods: " \
+                      f"{', '.join(sorted({*dismantling_methods, *named_variants}, key=str.lower))}. " \
+                      f"Reinsertion methods: {', '.join(reinsertion_methods)}."
+            if unavailable_modules:
+                message += f" These modules could not be imported: " \
+                           f"{'; '.join(f'{name} ({reason})' for name, reason in unavailable_modules.items())}."
+            raise ValueError(message) from None
+        variants.update((variant.key, variant) for variant in selected)
 
-    time_spent = time() - start_time
-    logger.debug(f"Heuristics returned. Took {timedelta(seconds=(time_spent))}")
-
-    return values, time_spent
+    return list(variants.values())
 
 
-def validate_heuristic_imports(heuristics: List[str],
+def validate_heuristic_imports(variants: Iterable[MethodVariant],
                                logger: logging.Logger = logging.getLogger("dummy"),
-                               ) -> List[str]:
-    """Test if imports needed by heuristics are available."""
-    from network_dismantling import dismantling_methods, DismantlingMethod
+                               ) -> List[MethodVariant]:
+    """Discard the variants whose method needs a package that is not available."""
+    valid_variants = []
+    for variant in variants:
+        missing_imports = []
+        for module_name in variant.method.required_imports:
+            try:
+                __import__(module_name)
+            except ImportError:
+                missing_imports.append(module_name)
 
-    valid_heuristics = []
-
-    for heuristic in heuristics:
-        # Check if heuristic exists
-        if heuristic not in dismantling_methods:
-            logger.error(f"Heuristic '{heuristic}' not found in available methods")
-            continue
-
-        dismantling_method: DismantlingMethod = dismantling_methods[heuristic]
-
-        # Check if the heuristic has required imports
-        if hasattr(dismantling_method, 'required_imports') and dismantling_method.required_imports:
-            missing_imports = []
-            for module_name in dismantling_method.required_imports:
-                try:
-                    __import__(module_name)
-                except ImportError:
-                    missing_imports.append(module_name)
-
-            if missing_imports:
-                logger.warning(
-                    f"Heuristic {dismantling_method.short_name} requires missing imports: {', '.join(missing_imports)}. "
-                    f"This heuristic will be skipped."
-                )
-                continue
-
-        valid_heuristics.append(heuristic)
-
-    return valid_heuristics
-
-
-def check_dependencies(heuristics: List[str],
-                       logger: logging.Logger = logging.getLogger("dummy"),
-                       ):
-    """Check and resolve dependencies between heuristics, including cyclic dependency detection."""
-    from network_dismantling import dismantling_methods, DismantlingMethod
-
-    def check_cyclic_dependency(heuristic_key: str, chain: set) -> bool:
-        """Recursively check for cyclic dependencies."""
-        if heuristic_key in chain:
-            return True
-
-        method = dismantling_methods.get(heuristic_key)
-        if method is None or method.depends_on is None:
-            return False
-
-        dependency_key = method.depends_on.key if hasattr(method.depends_on, 'key') else method.depends_on
-        return check_cyclic_dependency(dependency_key, chain | {heuristic_key})
-
-    # Check for cyclic dependencies before processing
-    for heuristic in heuristics:
-        # Check if heuristic exists
-        if heuristic not in dismantling_methods:
-            logger.error(f"Heuristic '{heuristic}' not found in available methods")
-            raise KeyError(f"Heuristic '{heuristic}' not found in available methods")
-
-        if check_cyclic_dependency(heuristic, set()):
-            logger.error(f"Cyclic dependency detected for heuristic {heuristic}")
-            raise ValueError(f"Cyclic dependency detected in heuristics chain starting from {heuristic}")
-
-    # Reverse the list to check the dependencies in the correct order
-    heuristics = heuristics[::-1]
-    for i, heuristic in enumerate(heuristics):
-        dismantling_method: DismantlingMethod = dismantling_methods[heuristic]
-        display_name: str = dismantling_method.short_name
-
-        depends_on: DismantlingMethod | str | None = dismantling_method.depends_on
-        logger.debug(f"Checking dependencies for heuristic {display_name}")
-        logger.debug(f"Depends on: {depends_on} type {type(depends_on)}")
-
-        if depends_on is not None:
-            logger.debug(f"Dismantling method {display_name} depends on {depends_on}")
-            if isinstance(depends_on, str):
-                depends_on = dismantling_methods.get(depends_on, None)
-
-                if depends_on is None:
-                    logger.error(f"Dependency {dismantling_method.depends_on} not found for heuristic {display_name}")
-                    continue
-
-            if depends_on.key not in heuristics:
-                heuristics.insert(i + 1, depends_on.key)
-                logger.info(f"Added dependency {depends_on.short_name} for heuristic {display_name}")
-
-            elif heuristics.index(depends_on.key) < i:
-                heuristics.remove(depends_on.key)
-                heuristics.insert(i, depends_on.key)
-                logger.debug(f"Moved dependency {depends_on.short_name} for heuristic {display_name}")
+        if missing_imports:
+            logger.warning(f"{variant.short_name} requires missing imports: {', '.join(missing_imports)}. "
+                           f"It will be skipped.")
         else:
-            logger.debug(f"Heuristic {display_name} does not depend on any other heuristic")
+            valid_variants.append(variant)
 
-    # Reverse the list to run the heuristics in the correct order
-    heuristics = heuristics[::-1]
+    return valid_variants
 
-    logger.debug(f"Final heuristics list: {heuristics}")
 
-    return heuristics
+def check_dependencies(variants: Iterable[MethodVariant],
+                       logger: logging.Logger = logging.getLogger("dummy"),
+                       ) -> List[MethodVariant]:
+    """Put every variant after the one that it depends on, which is added if it is missing.
+
+    Raises:
+        KeyError: If a dependency is not registered.
+        ValueError: If there is a cycle, or a dependency has more than one variant.
+    """
+    variants = list(variants)
+    requested = {variant.key for variant in variants}
+
+    ordered = {}
+    for variant in variants:
+        chain = []
+        while variant is not None and variant.key not in ordered:
+            if variant.key in {other.key for other in chain}:
+                raise ValueError(f"Cyclic dependency: {' -> '.join(other.key for other in [*chain, variant])}")
+            chain.append(variant)
+            variant = variant.dependency
+
+        for variant in reversed(chain):
+            if variant.key not in requested:
+                logger.info(f"Added {variant.short_name}, needed by other methods")
+            ordered[variant.key] = variant
+
+    return list(ordered.values())
 
 
 def _optional(value, cast: Callable):
@@ -281,7 +224,7 @@ def read_removed_nodes(run_id: str, stores: Sequence[RunStore]) -> List[int]:
 
 
 def dismantle_network(network_path: Path,
-                      methods: Iterable["DismantlingMethod"],
+                      methods: Iterable[MethodVariant],
                       threshold: float,
                       output_store: RunStore,
                       input_stores: Sequence[RunStore] = (),
@@ -296,7 +239,8 @@ def dismantle_network(network_path: Path,
 
     Args:
         network_path: File of the network.
-        methods: Methods to run. The dependencies must come before the methods that need them.
+        methods: Variants to run. The dependencies must come before the variants that need them, see
+            :func:`check_dependencies`.
         threshold: Target LCC size, as a fraction of the network size.
         output_store: Where the results are stored.
         input_stores: Other stores with runs that should not be repeated.
@@ -305,7 +249,7 @@ def dismantle_network(network_path: Path,
         **execution_kwargs: Arguments for the methods about parallelism (executor, pool size, ...).
 
     Returns:
-        The keys of the methods that failed.
+        The keys of the variants that failed.
     """
     stores = [output_store, *input_stores]
     if completed_run_ids is None:
@@ -321,42 +265,44 @@ def dismantle_network(network_path: Path,
     network_size = network.num_vertices()
     stop_condition = int(np.ceil(network_size * threshold))
 
+    def run_id_of(variant: MethodVariant) -> str:
+        return make_run_id(
+            network_hash=network_id,
+            method=variant.method.key,
+            threshold=threshold,
+            parameters=variant.parameters,
+            reinsertion=variant.reinsertion_key,
+        )
+
     failed = []
-    for method in methods:
-        run_id = make_run_id(network_hash=network_id, method=method.key, threshold=threshold)
-        if run_id in completed_run_ids:
-            logger.info(f"{method.short_name} was already run on {network_name}. Skipping.")
+    for variant in methods:
+        if run_id_of(variant) in completed_run_ids:
+            logger.info(f"{variant.short_name} was already run on {network_name}. Skipping.")
             continue
 
         dependency_id = None
-        dependency_kwargs = {}
-        if method.depends_on is not None:
-            dependency = method.depends_on
-            dependency_id = make_run_id(network_hash=network_id, method=dependency.key, threshold=threshold)
+        dependency_removals = None
+        if variant.dependency is not None:
+            dependency_id = run_id_of(variant.dependency)
             try:
-                dependency_kwargs[dependency.key] = read_removed_nodes(dependency_id, stores)
+                dependency_removals = read_removed_nodes(dependency_id, stores)
             except KeyError:
-                logger.error(f"{method.short_name} needs {dependency.short_name}, which has no run on {network_name}")
-                failed.append(method.key)
+                logger.error(f"{variant.short_name} needs {variant.dependency.short_name}, "
+                             f"which has no run on {network_name}")
+                failed.append(variant.key)
                 continue
 
-        logger.info(f"Dismantling {network_name} with {method.short_name}. "
+        logger.info(f"Dismantling {network_name} with {variant.short_name}. "
                     f"Target LCC size: {stop_condition} ({stop_condition / network_size:.3f})")
         try:
-            run = method(
+            run = variant.run(
                 # The methods may modify the network
                 network=network.copy(),
-                threshold=threshold,
                 stop_condition=stop_condition,
-                generator_args={
-                    "network_name": network_name,
-                    "stop_condition": stop_condition,
-                    "threshold": threshold,
-                    **dependency_kwargs,
-                    **execution_kwargs,
-                },
+                dependency_removals=dependency_removals,
                 logger=logger,
-                **dependency_kwargs,
+                network_name=network_name,
+                threshold=threshold,
                 **execution_kwargs,
             )
             record = make_run_record(
@@ -365,22 +311,24 @@ def dismantle_network(network_path: Path,
                 network=network_name,
                 network_hash=network_id,
                 network_size=network_size,
-                method=method.key,
+                method=variant.method.key,
                 threshold=threshold,
+                parameters=dict(variant.parameters),
+                reinsertion=variant.reinsertion_key,
                 source_run_id=dependency_id,
                 provenance=collect_provenance(
-                    sorted({*DEFAULT_PROVENANCE_PACKAGES, *(method.required_imports or [])})
+                    sorted({*DEFAULT_PROVENANCE_PACKAGES, *variant.method.required_imports})
                 ),
             )
         except Exception as e:
-            logger.exception(f"Error while dismantling {network_name} with {method.short_name}: {e}")
-            failed.append(method.key)
+            logger.exception(f"Error while dismantling {network_name} with {variant.short_name}: {e}")
+            failed.append(variant.key)
             continue
 
         # Outside of the block above: if the results cannot be stored, there is no point in going on
         completed_run_ids.update(output_store.append([record]))
 
-        logger.info(f"{method.short_name} on {network_name}: "
+        logger.info(f"{variant.short_name} on {network_name}: "
                     f"{record['rem_num']} removals, "
                     f"AUC {record['r_auc']:.3f}, "
                     f"normalized AUC {record['r_auc'] / network_size:.3f}")
@@ -394,11 +342,9 @@ def main(args: argparse.Namespace,
     """Run the requested methods on the requested networks.
 
     Returns:
-        The keys of the methods that failed, for each network with failures.
+        The keys of the variants that failed, for each network with failures.
     """
     from multiprocessing.managers import SyncManager
-
-    from network_dismantling import dismantling_methods
 
     pool_kwargs = {}
 
@@ -475,7 +421,7 @@ def main(args: argparse.Namespace,
         for network_path in tqdm_test_network_list:
             tqdm_test_network_list.set_description(f"Networks ({network_path.stem})")
 
-            with tqdm([dismantling_methods[key] for key in args.heuristics],
+            with tqdm(args.heuristics,
                       desc="Heuristics",
                       position=1,
                       leave=False,
@@ -507,8 +453,6 @@ def main(args: argparse.Namespace,
 
 
 if __name__ == "__main__":
-    from network_dismantling import dismantling_methods, DismantlingMethod
-
     # Create the logger
     logging.basicConfig(
         format="%(asctime)s :: %(levelname)-8s :: %(processName)s :: %(message)s",
@@ -565,11 +509,10 @@ if __name__ == "__main__":
         "-H",
         "--heuristics",
         type=str,
-        choices=sorted(dismantling_methods.keys()) + ["all"],
-        # default="all",
         required=True,
         nargs="+",
-        help="Dismantling heuristics to run. "
+        help="Dismantling methods to run, or 'all'. Parameters and reinsertion can be chosen, e.g. "
+             "CollectiveInfluence:l=2 or GND+smallest_component:order=degree. "
              "See the repository README for more information.",
     )
 
@@ -634,33 +577,31 @@ if __name__ == "__main__":
 
     logger.info(f"Results directory: {args.output}")
 
-    if "all" in args.heuristics:
-        args.heuristics = list(dismantling_methods.keys())
+    try:
+        args.heuristics = parse_variants(args.heuristics)
+    except ValueError as e:
+        parser.error(str(e))
 
-    logger.info(f"Running the following heuristics: {', '.join(args.heuristics)}")
-
-    # Validate that required imports are available
     args.heuristics = validate_heuristic_imports(args.heuristics, logger=logger)
-
-    if not args.heuristics:
-        logger.error("No valid heuristics to run after import validation.")
-        import sys
-
-        sys.exit(1)
-
-    # Check the dependencies of the heuristics
     args.heuristics = check_dependencies(args.heuristics, logger=logger)
+    if not args.heuristics:
+        logger.error("None of the methods can be run.")
+        raise SystemExit(1)
 
-    # Show the citation for the heuristics
-    for heuristic in args.heuristics:
-        dismantling_method: DismantlingMethod = dismantling_methods[heuristic]
-        display_name: str = dismantling_method.name
-        display_name_short: str = dismantling_method.short_name
+    logger.info(f"Running: {', '.join(variant.key for variant in args.heuristics)}")
+
+    # Every method once, even if more variants are run
+    for method in dict.fromkeys(
+            method
+            for variant in args.heuristics
+            for method in (variant.method, variant.reinsertion)
+            if method is not None
+    ):
         logger.info(
             f"\n"
             f"==================================\n"
-            f"Cite {display_name} ({display_name_short}) as:\n"
-            f"{dismantling_method.citation.strip()}\n"
+            f"Cite {method.name} ({method.short_name}) as:\n"
+            f"{method.citation.strip()}\n"
             f"==================================\n"
         )
 

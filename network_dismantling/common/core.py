@@ -5,6 +5,8 @@ try:
     from network_dismantling._core import (
         Components,
         Graph as CoreGraph,
+        ReinsertionCriterion,
+        greedy_reinsertion,
         lcc_threshold_dismantler,
     )
 except ImportError as e:
@@ -13,7 +15,14 @@ except ImportError as e:
         "Build it with `pixi run install-local`."
     ) from e
 
-__all__ = ["Components", "CoreGraph", "lcc_threshold_dismantler", "to_core_graph"]
+__all__ = [
+    "Components",
+    "CoreGraph",
+    "ReinsertionCriterion",
+    "greedy_reinsertion",
+    "lcc_threshold_dismantler",
+    "to_core_graph",
+]
 
 
 def to_core_graph(network: Graph) -> CoreGraph:

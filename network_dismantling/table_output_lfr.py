@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from network_dismantling import dismantling_methods
+from network_dismantling.registry import find_variant
 from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.humanize_helper import intword
 from network_dismantling.plot import replace_labels
@@ -117,11 +117,10 @@ def display_df(args, df, print=print):
 
     heuristic_name = {}
     for heuristic in df["heuristic"].unique():
-        if heuristic not in dismantling_methods:
-
+        try:
+            heuristic_name[heuristic] = find_variant(heuristic).short_name
+        except KeyError:
             heuristic_name[heuristic] = heuristic.replace("_", " ").strip().title()
-        else:
-            heuristic_name[heuristic] = dismantling_methods[heuristic].short_name
 
     df["heuristic"] = df["heuristic"].apply(lambda x: heuristic_name.get(x, x))
 

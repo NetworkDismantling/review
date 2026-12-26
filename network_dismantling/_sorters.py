@@ -20,9 +20,15 @@ import inspect
 import logging
 from functools import wraps
 from pathlib import Path
-from typing import List, Callable
+from typing import List
 
-from network_dismantling import DismantlingMethod, ReinsertionMethod, dismantling_methods, reinsertion_methods
+from network_dismantling.registry import (
+    DismantlingMethod,
+    ParameterGrid,
+    ReinsertionMethod,
+    dismantling_methods,
+    reinsertion_methods,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -64,8 +70,8 @@ def dismantling_method(name: str | None = None,
                        citation: str | None = None,
                        authors: str | List[str] | None = None,
                        source: str | None = None,
-                       depends_on: str | Callable | None = None,
-                       reinsertion_function: Callable | None = None,
+                       parameters: ParameterGrid | None = None,
+                       depends_on: str | DismantlingMethod | None = None,
                        **kwargs,
                        ):
     """Register a function as a dismantling method.
@@ -73,7 +79,7 @@ def dismantling_method(name: str | None = None,
     Args:
         name: Human-readable name.
         short_name: Abbreviated display name (required).
-        includes_reinsertion: Whether this method already includes reinsertion.
+        includes_reinsertion: Whether the algorithm itself includes a reinsertion.
         method_type: Category — "heuristic", "ml_based", "spectral",
                      "optimization", etc.  Used for filtering/grouping.
         description: Free-text description.
@@ -81,11 +87,11 @@ def dismantling_method(name: str | None = None,
                   ``CITATION.*`` files if *None*.
         authors: Author name(s).
         source: URL to the original implementation.
-        depends_on: A :class:`DismantlingMethod` or its key that must run first.
-        reinsertion_function: Callable to auto-chain reinsertion after
-            dismantling.  When set, :meth:`DismantlingMethod.__call__` runs
-            the reinsertion after the main function and stores the output
-            in ``output["reinsertion_predictions"]``.
+        parameters: Arguments of the function to explore, with their values, e.g.
+            ``{"l": [1, 2, 3]}``. Every combination is run and stored separately. Other values can be
+            chosen on the command line. Arguments that are not listed are not stored.
+        depends_on: A :class:`DismantlingMethod` or its key that must run first. For a reinsertion
+            use :meth:`DismantlingMethod.add_variant` instead.
         **kwargs: Extra attributes forwarded to :class:`DismantlingMethod`.
     """
 
@@ -113,8 +119,8 @@ def dismantling_method(name: str | None = None,
             source=source,
             license_file=license_file,
             citation_file=citation_file,
+            parameters=parameters,
             depends_on=depends_on,
-            reinsertion_function=reinsertion_function,
             **kwargs,
         )
 
@@ -131,14 +137,14 @@ def reinsertion_method(name: str | None = None,
                        citation: str | None = None,
                        authors: str | List[str] | None = None,
                        source: str | None = None,
+                       parameters: ParameterGrid | None = None,
                        **kwargs,
                        ):
     """Register a function as a reinsertion method.
 
-    Reinsertion methods take a set of removed nodes and a graph,
-    then return an optimised (smaller) removal set.  They are stored
-    in ``reinsertion_methods`` as :class:`ReinsertionMethod` instances
-    and auto-discovered from modules named ``*.reinsertion_interface``.
+    It chooses which of the removed nodes to put back: see :class:`ReinsertionMethod` for its
+    arguments. It can be combined with every dismantling method. Reinsertion methods are stored in
+    ``reinsertion_methods`` and auto-discovered from modules named ``*.reinsertion_interface``.
 
     Args:
         name: Human-readable name.
@@ -148,6 +154,7 @@ def reinsertion_method(name: str | None = None,
                   ``CITATION.*`` files if *None*.
         authors: Author name(s).
         source: URL to the original implementation.
+        parameters: Arguments of the function to explore, as in :func:`dismantling_method`.
         **kwargs: Extra attributes forwarded to :class:`ReinsertionMethod`.
     """
 
@@ -170,6 +177,7 @@ def reinsertion_method(name: str | None = None,
             citation=citation_text,
             authors=authors,
             source=source,
+            parameters=parameters,
             function=funct,
             license_file=license_file,
             citation_file=citation_file,

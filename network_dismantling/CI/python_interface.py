@@ -9,12 +9,19 @@ from network_dismantling._sorters import dismantling_method
 _CI_DIR = Path(__file__).resolve().parent
 
 
-# @dismantler_wrapper
-def _collective_influence_l(network: Graph,
-                            l: int,
-                            stop_condition: int,
-                            logger: logging.Logger = logging.getLogger("dummy"),
-                            **kwargs):
+@dismantling_method(
+    name="Collective Influence",
+    short_name="CI",
+    source="https://github.com/makselab/Collective-Influence",
+    includes_reinsertion=True,
+    parameters={"l": [1, 2, 3]},
+)
+@dismantler_wrapper
+def CollectiveInfluence(network: Graph,
+                        l: int,
+                        stop_condition: int,
+                        logger: logging.Logger = logging.getLogger("dummy"),
+                        **kwargs):
     """
     Implements interface to Collective Influence.
     This function merges the GetSolution and EvaluateSolution functions.
@@ -108,53 +115,11 @@ def _collective_influence_l(network: Graph,
     return output
 
 
-method_info = {
-    # "name": "Collective Influence",
-    # "short_name": "CI",
-    "source": "https://github.com/makselab/Collective-Influence",
-    # "authors": "",
-    # "citation": "",
-    "includes_reinsertion": True,
-}
-
-
-@dismantling_method(
-    name=r"Collective Influence $\ell-1$",
-    # display_name="GND",
-    short_name=r"CI $\ell-1$",
-    plot_color="#eb6434",
-    **method_info,
-)
-@dismantler_wrapper
-def CollectiveInfluenceL1(network, stop_condition, **kwargs):
-    return _collective_influence_l(
-        network, l=1, stop_condition=stop_condition, **kwargs
-    )
-
-
-@dismantling_method(
-    name=r"Collective Influence $\ell-2$",
-    # display_name="GND",
-    short_name=r"CI $\ell-2$",
-    plot_color="#d62728",
-    **method_info,
-)
-@dismantler_wrapper
-def CollectiveInfluenceL2(network, stop_condition, **kwargs):
-    return _collective_influence_l(
-        network, l=2, stop_condition=stop_condition, **kwargs
-    )
-
-
-@dismantling_method(
-    name=r"Collective Influence $\ell-3$",
-    # display_name="GND",
-    short_name=r"CI $\ell-3$",
-    plot_color="#eb3434",
-    **method_info,
-)
-@dismantler_wrapper
-def CollectiveInfluenceL3(network, stop_condition, **kwargs):
-    return _collective_influence_l(
-        network, l=3, stop_condition=stop_condition, **kwargs
+for l, plot_color in [(1, "#eb6434"), (2, "#d62728"), (3, "#eb3434")]:
+    CollectiveInfluence.add_variant(
+        f"CollectiveInfluenceL{l}",
+        parameters={"l": l},
+        name=rf"Collective Influence $\ell-{l}$",
+        short_name=rf"CI $\ell-{l}$",
+        plot_color=plot_color,
     )

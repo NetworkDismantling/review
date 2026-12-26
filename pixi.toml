@@ -90,7 +90,7 @@ pixi-pycharm = ">=0.0.13,<0.0.14"
 deadpool-executor = ">=2026.11.4, <2027"
 
 # NOTE: the local package is not installed here, but with: pixi run install-local
-# Its compiled parts are built against graph-tool and Boost, thus in the activated environment.
+# Its compiled core is built with the tools of the activated environment.
 
 # ============================================================================
 # Graph deep learning (GDM, CoreGDM)

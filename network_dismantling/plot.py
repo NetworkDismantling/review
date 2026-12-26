@@ -19,7 +19,7 @@
 
 import logging
 from argparse import ArgumentParser, Namespace
-from operator import attrgetter, itemgetter
+from operator import itemgetter
 from pathlib import Path
 
 import pandas as pd
@@ -27,9 +27,9 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from matplotlib.ticker import MaxNLocator
 
-from network_dismantling import dismantling_methods
 from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
+from network_dismantling.registry import MethodVariant, find_variant
 
 column_duplicates = [
     "network",
@@ -136,6 +136,20 @@ def prepare_df(df: pd.DataFrame, args: Namespace) -> None:
     # df.loc[:, "slcc_size_at_peak"] *= 100
 
 
+def _find_variant(heuristic: str) -> MethodVariant | None:
+    try:
+        return find_variant(heuristic)
+    except KeyError:
+        # E.g. PyTorch is missing, or the method was renamed
+        return None
+
+
+def _short_name(heuristic: str) -> str:
+    variant = _find_variant(heuristic)
+
+    return heuristic if variant is None else variant.short_name
+
+
 def display_df(df: pd.DataFrame, args: Namespace) -> None:
     prepare_df(df, args)
 
@@ -148,9 +162,7 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
                                              x not in filtered_columns]
         ]
 
-        group_df_filtered["heuristic"] = group_df_filtered["heuristic"].apply(
-            lambda x: dismantling_methods[x].short_name or x
-        )
+        group_df_filtered["heuristic"] = group_df_filtered["heuristic"].apply(_short_name)
         logger.info("Network {}, showing first {}/{} runs:\n{}\n".format(network_name,
                                                                          min(args.show_first, group_df.shape[0]),
                                                                          group_df.shape[0],
@@ -185,11 +197,8 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
 
             # zindex = len(groups)
             for function_name, heuristic_df in groups:
-                dismantling_method = dismantling_methods[function_name]
-
-                heuristic_name = dismantling_method.short_name
-                if heuristic_name is None:
-                    heuristic_name = function_name
+                variant = _find_variant(function_name)
+                heuristic_name = _short_name(function_name)
 
                 if heuristic_df.shape[0] > 1:
                     raise RuntimeError(f"There should be only one row per heuristic. "
@@ -211,9 +220,8 @@ def display_df(df: pd.DataFrame, args: Namespace) -> None:
                 num_removals = len(removals)
                 max_num_removals = max(max_num_removals, num_removals)
 
-                color = dismantling_method.plot_color  # or color_mapping.get(heuristic_name, None)
-                # marker = dismantling_method.plot_marker or marker_mapping[heuristic_name]
-                marker = "o" if dismantling_method.includes_reinsertion else "s"
+                color = variant.plot_color if variant is not None else None
+                marker = "o" if variant is not None and variant.includes_reinsertion else "s"
 
                 # TODO Improve this
                 x = list(map(itemgetter("removal_num"), removals))

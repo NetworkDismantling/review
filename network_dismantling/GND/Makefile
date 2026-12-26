@@ -17,7 +17,7 @@ CInc := -I. -I$(BOOST_INC) -I$(PYTHON_INC)
 CLinkFlags=-L$(BOOST_LIB_LOCATION)
 LIBS= -lboost_program_options
 
-BIN=GND reinsertion
+BIN=GND
 
 UNAME_S := $(shell uname -s)
 
@@ -39,11 +39,6 @@ GND: GND.cpp
 
 debug: GND.cpp
 	${CXX} ${DEBUG_FLAGS} ${CInc} $(LDFLAGS) GND.cpp -o GND ${CLinkFlags} ${LIBS}
-
-
-# -Wl, -soname,$@
-reinsertion: reinsertion.cpp
-	${CXX} ${FLAGS} ${CInc} $(LDFLAGS) reinsertion.cpp -o $@ ${CLinkFlags} ${LIBS}
 
 
 clean:

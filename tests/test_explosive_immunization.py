@@ -4,7 +4,7 @@ import pytest
 from graph_tool import Graph
 from graph_tool.structure import vertex_percolation
 
-from network_dismantling.EI.python_interface import _explosive_immunization
+from network_dismantling.EI.python_interface import explosive_immunization_scores
 
 NUM_NODES = 200
 STOP_CONDITION = 20
@@ -25,7 +25,7 @@ def network() -> Graph:
 
 def removal_order(network: Graph, sigma: int) -> np.ndarray:
     # As many candidates as nodes: every node is evaluated, and the result is not random
-    scores = _explosive_immunization(network, stop_condition=STOP_CONDITION, sigma=sigma, candidates=NUM_NODES)
+    scores = explosive_immunization_scores(network, stop_condition=STOP_CONDITION, sigma=sigma, candidates=NUM_NODES)
 
     assert sorted(scores) == list(range(1, NUM_NODES + 1))
 

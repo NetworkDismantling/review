@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from network_dismantling import dismantling_methods
+from network_dismantling.registry import all_variants, find_variant
 from network_dismantling.common.storage.pandas.parquet import df_reader
 from network_dismantling.plot import replace_labels, rename_networks
 
@@ -157,11 +157,10 @@ def display_df(args, df, print=print):
 
     heuristic_name = {}
     for heuristic in df["heuristic"].unique():
-        if heuristic not in dismantling_methods:
-
+        try:
+            heuristic_name[heuristic] = find_variant(heuristic).short_name
+        except KeyError:
             heuristic_name[heuristic] = heuristic.replace("_", " ").strip().title()
-        else:
-            heuristic_name[heuristic] = dismantling_methods[heuristic].short_name
 
     df["heuristic"] = df["heuristic"].apply(lambda x: heuristic_name.get(x, x))
     df["network"] = df["network"].apply(lambda x: rename_networks.get(x, x))
@@ -272,26 +271,16 @@ def reorder_heuristics(df_sum):
     order = list(map(itemgetter(0), sorted(sum_values.items(), key=itemgetter(1))))
     # order = sorted(sum_values.keys())
 
-    short_names_to_long = {
-        method.short_name: name for name, method in dismantling_methods.items()
-    }
+    includes_reinsertion = {variant.short_name: variant.includes_reinsertion for variant in all_variants()}
+
     without_reinsertion = []
     with_reinsertion = []
-
     for heuristic in order:
         # Renamed labels (see replace_labels) are not in the registry
-        dismantling_method = dismantling_methods.get(short_names_to_long.get(heuristic))
-
-        if dismantling_method is None:
-            if "+R" in heuristic:
-                with_reinsertion.append(heuristic)
-            else:
-                without_reinsertion.append(heuristic)
+        if includes_reinsertion.get(heuristic, "+R" in heuristic):
+            with_reinsertion.append(heuristic)
         else:
-            if dismantling_method.includes_reinsertion:
-                with_reinsertion.append(heuristic)
-            else:
-                without_reinsertion.append(heuristic)
+            without_reinsertion.append(heuristic)
 
     return without_reinsertion + with_reinsertion
 

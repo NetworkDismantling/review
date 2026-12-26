@@ -10,6 +10,7 @@
 #include "components.hpp"
 #include "dismantlers.hpp"
 #include "graph.hpp"
+#include "reinsertion.hpp"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -38,7 +39,7 @@ ndbench::Node checked_node(const ndbench::Components& components, std::int64_t n
 }  // namespace
 
 NB_MODULE(_core, m) {
-    m.doc() = "Compiled core: graph, incremental connected components and dismantlers.";
+    m.doc() = "Compiled core: graph, incremental components, dismantlers and reinsertion.";
 
     nb::class_<ndbench::Graph>(
         m, "Graph",
@@ -97,4 +98,31 @@ NB_MODULE(_core, m) {
         "of maximum size. Stop when the largest component is not larger than stop_condition.\n\n"
         "Return three arrays: the removed nodes, and the sizes of the largest and of the second\n"
         "largest component after each removal.");
+
+    nb::enum_<ndbench::ReinsertionCriterion>(m, "ReinsertionCriterion",
+                                             "Which of the removed nodes is put back first.")
+        .value("SMALLEST_COMPONENT", ndbench::ReinsertionCriterion::smallest_component,
+               "The one that ends up in the smallest component.")
+        .value("FEWEST_COMPONENTS", ndbench::ReinsertionCriterion::fewest_components,
+               "The one that joins the fewest components.")
+        .value("SMALLEST_LCC", ndbench::ReinsertionCriterion::smallest_lcc,
+               "The one that gives the smallest LCC.");
+
+    m.def(
+        "greedy_reinsertion",
+        [](const ndbench::Graph& graph, NodeArray removed, std::int64_t max_component_size,
+           ndbench::ReinsertionCriterion criterion) {
+            std::vector<std::int64_t> reinserted;
+            {
+                nb::gil_scoped_release release;
+                reinserted = ndbench::greedy_reinsertion(
+                    graph, {removed.data(), removed.size()}, max_component_size, criterion);
+            }
+            return to_numpy(std::move(reinserted));
+        },
+        "graph"_a, "removed"_a, "max_component_size"_a, "criterion"_a,
+        "Put back removed nodes one at a time, choosing the best one at every step.\n\n"
+        "Nodes that would create a component larger than max_component_size are never put back. If\n"
+        "more nodes are equally good, the first in the sequence is put back. Return the nodes put\n"
+        "back, in order. If there are removed nodes, at least one is left out.");
 }

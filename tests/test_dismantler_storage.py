@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from graph_tool import Graph
 
-from network_dismantling import DismantlingMethod
+from network_dismantling import DismantlingMethod, MethodVariant, dismantling_methods
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.removal import Removal
 from network_dismantling.common.storage.pandas.parquet import df_reader
@@ -42,7 +42,7 @@ def make_method(key, calls, depends_on=None, error=None):
 
     function.__name__ = key
 
-    return DismantlingMethod(function=function, short_name=key, depends_on=depends_on)
+    return MethodVariant(DismantlingMethod(function=function, short_name=key, depends_on=depends_on))
 
 
 def test_run_is_stored_and_not_repeated(network_path, store):
@@ -80,7 +80,7 @@ def test_runs_of_other_stores_are_not_repeated(network_path, store, tmp_path):
     other = RunStore(tmp_path / "other")
     derived = make_method("derived", calls, depends_on="base")
 
-    with patch("network_dismantling.dismantling_methods", {"base": base}):
+    with patch.dict(dismantling_methods, {"base": base.method}):
         failed = dismantle_network(
             network_path, [base, derived], threshold=0.1, output_store=other, input_stores=[store],
         )
@@ -98,7 +98,7 @@ def test_a_failure_does_not_stop_the_other_methods(network_path, store):
     derived = make_method("derived", calls, depends_on="broken")
     working = make_method("working", calls)
 
-    with patch("network_dismantling.dismantling_methods", {"broken": broken}):
+    with patch.dict(dismantling_methods, {"broken": broken.method}):
         failed = dismantle_network(network_path, [broken, derived, working], threshold=0.1, output_store=store)
 
     assert failed == ["broken", "derived"]
@@ -142,10 +142,10 @@ def degree(network, **kwargs):
 def test_networks_with_the_same_name_are_not_mixed_up(network_path, store):
     """The external dismantler caches the networks."""
     method = DismantlingMethod(function=dismantler_wrapper(degree), short_name="Degree")
-    dismantle_network(network_path, [method], threshold=0.1, output_store=store)
+    dismantle_network(network_path, [MethodVariant(method)], threshold=0.1, output_store=store)
     Graph([(5, i) for i in range(STAR_SIZE) if i != 5], directed=False).save(str(network_path))
 
-    assert dismantle_network(network_path, [method], threshold=0.1, output_store=store) == []
+    assert dismantle_network(network_path, [MethodVariant(method)], threshold=0.1, output_store=store) == []
 
     # With the wrong network, removing node 5 would not be enough
     assert sorted(map(list, store.read(columns=["removal_ids"])["removal_ids"])) == [[0], [5]]
@@ -153,9 +153,9 @@ def test_networks_with_the_same_name_are_not_mixed_up(network_path, store):
 
 def test_plots_and_tables_can_read_the_results(network_path, store):
     method = DismantlingMethod(function=dismantler_wrapper(degree), short_name="Degree", dynamic=True)
-    dismantle_network(network_path, [method], threshold=0.1, output_store=store)
+    dismantle_network(network_path, [MethodVariant(method)], threshold=0.1, output_store=store)
 
-    with patch("network_dismantling.dismantling_methods", {method.key: method}):
+    with patch.dict(dismantling_methods, {method.key: method}):
         [run] = df_reader(store.path, include_removals=True).to_dict("records")
         without_removals = df_reader([store.path], include_removals=False)
 

@@ -395,9 +395,10 @@ def test_schema_mismatch_detection(tmp_path):
     chunk2 = pd.DataFrame({"a": [4], "b": [5], "d": [6]})  # Different column 'd' instead of 'c'
     
     parquet_file = tmp_path / "schema_mismatch.parquet"
-    with parquet.ParquetDataFrameWriter(parquet_file, columns1, logger=logger) as writer:
-        writer.write(chunk1)  # This will succeed
-        writer.write(chunk2)  # This will fail due to missing column 'c'
+    with pytest.raises(RuntimeError, match="missing columns"):
+        with parquet.ParquetDataFrameWriter(parquet_file, columns1, logger=logger) as writer:
+            writer.write(chunk1)  # This will succeed
+            writer.write(chunk2)  # This will fail due to missing column 'c'
     
     # Verify that only the first chunk was written successfully
     if parquet_file.exists():
@@ -505,26 +506,27 @@ def test_parquet_writer_context_manager(tmp_path, sample_dismantling_data):
 def test_parquet_writer_error_detection(tmp_path):
     """Test that ParquetDataFrameWriter tolerates batches with missing columns.
     
-    The writer skips malformed batches (logging an error) and continues
-    accepting valid data.  The final file should contain only the valid rows.
+    The writer skips malformed batches and continues accepting valid data.  The
+    final file contains only the valid rows, and closing reports the data loss.
     """
     import time
     columns = ["a", "b", "c"]
     output_file = tmp_path / "test_error.parquet"
     
-    with parquet.ParquetDataFrameWriter(output_file, columns, logger=logger) as writer:
-        # Write valid data
-        chunk1 = pd.DataFrame({"a": [1], "b": [2], "c": [3]})
-        writer.write(chunk1)
+    with pytest.raises(RuntimeError, match="missing columns"):
+        with parquet.ParquetDataFrameWriter(output_file, columns, logger=logger) as writer:
+            # Write valid data
+            chunk1 = pd.DataFrame({"a": [1], "b": [2], "c": [3]})
+            writer.write(chunk1)
         
-        # Write invalid data (missing column 'c', extra column 'd')
-        chunk2 = pd.DataFrame({"a": [4], "b": [5], "d": [6]})
-        writer.write(chunk2)
-        time.sleep(0.5)  # Give writer thread time to process
+            # Write invalid data (missing column 'c', extra column 'd')
+            chunk2 = pd.DataFrame({"a": [4], "b": [5], "d": [6]})
+            writer.write(chunk2)
+            time.sleep(0.5)  # Give writer thread time to process
         
-        # Writer should still be alive — next valid write should succeed
-        chunk3 = pd.DataFrame({"a": [7], "b": [8], "c": [9]})
-        writer.write(chunk3)
+            # Writer should still be alive — next valid write should succeed
+            chunk3 = pd.DataFrame({"a": [7], "b": [8], "c": [9]})
+            writer.write(chunk3)
     
     # Verify: only chunk1 and chunk3 are in the file (chunk2 was skipped)
     result = pd.read_parquet(str(output_file))

@@ -70,11 +70,11 @@ class BaseDataFrameWriter(ABC):
         """
         pass
 
-    def close(self, timeout: float = 30.0):
+    def close(self, timeout: Optional[float] = 30.0):
         """Close the writer and wait for all data to be written.
         
         Args:
-            timeout: Maximum seconds to wait for thread to finish.
+            timeout: Maximum seconds to wait for thread to finish. None waits indefinitely.
             
         Raises:
             RuntimeError: If thread does not finish in time.

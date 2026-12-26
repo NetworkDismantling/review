@@ -1,6 +1,8 @@
 import logging
 import multiprocessing
+import os
 import threading
+import time
 from bisect import bisect_right
 from collections import defaultdict
 from itertools import accumulate
@@ -11,7 +13,6 @@ from network_dismantling.common.deprecation import deprecated
 
 import numpy as np
 import pandas as pd
-import fastparquet as fp
 import pyarrow as pa
 import pyarrow.parquet as pq
 # Use PyArrow for reading (better performance)
@@ -150,12 +151,21 @@ def convert_removals_from_struct(removals_list: Union[List[Dict], np.ndarray, No
     return [Removal.from_dict(r) for r in removals_list]
 
 
+def _publish_file(partial_file: Path, output_file: Path) -> None:
+    """Atomically replace *output_file* with the complete *partial_file*."""
+    with open(partial_file, "rb") as file:
+        os.fsync(file.fileno())
+
+    os.replace(partial_file, output_file)
+
+
 def df_writer(queue: multiprocessing.Queue,
               output_file: Union[Path, str],
               output_columns: Optional[List[str]] = None,
               mode: Literal["overwrite", "append"] = "overwrite",
               row_group_size: int = 100000,
               error_event: Optional[threading.Event] = None,
+              rejected_event: Optional[threading.Event] = None,
               logger: logging.Logger = logging.getLogger("dummy"),
               ):
     """Write dataframes to a parquet file using PyArrow ParquetWriter with struct support.
@@ -178,6 +188,7 @@ def df_writer(queue: multiprocessing.Queue,
         output_columns: The columns to write to the file.
         row_group_size: Target row group size for compression optimization.
         error_event: Optional Event to signal fatal errors to the caller.
+        rejected_event: Optional Event to signal that a batch was skipped because of missing columns.
         mode: Write mode - 'overwrite' (default) or 'append' (reads existing file if present).
         logger: A logger to log messages.
     """
@@ -197,9 +208,16 @@ def df_writer(queue: multiprocessing.Queue,
             existing_table = pq.read_table(str(output_file))
             logger.debug(f"Loaded existing table: {existing_table.num_rows} rows")
         except Exception as e:
-            logger.error(f"Failed to read existing file for append: {e}")
-            # Fall back to overwrite
+            # Typically a run killed before the footer was written. Never overwrite it: keep the
+            # file aside for inspection, and go on with a new one.
+            unreadable_file = output_file.with_name(f"{output_file.name}.unreadable-{time.time_ns()}")
+            output_file.rename(unreadable_file)
+            logger.error(f"Failed to read existing file for append: {e}. Moved to {unreadable_file}")
             existing_table = None
+
+    # Write to a temporary file and rename it only when it is complete, so that `output_file` is
+    # always either the previous version or the new one.
+    partial_file = output_file.with_name(f"{output_file.name}.partial-{os.getpid()}-{time.time_ns()}")
     
     try:
         while True:
@@ -224,8 +242,10 @@ def df_writer(queue: multiprocessing.Queue,
                 except KeyError as e:
                     logger.error(f"Missing column(s) in DataFrame: {e}")
                     logger.debug(f"Available columns: {record.columns.tolist()}\n{record.head()}")
-                    # raise
-                    continue # Skip this batch but keep writer alive... hopefully next batches are correct
+                    # Keep writing the valid batches, but let `close()` report that data was lost
+                    if rejected_event is not None:
+                        rejected_event.set()
+                    continue
 
             # Convert removals column to struct format if present (values already absolute)
             if "removals" in record.columns:
@@ -271,7 +291,7 @@ def df_writer(queue: multiprocessing.Queue,
                 # Create ParquetWriter with schema
                 logger.debug(f"Creating PyArrow ParquetWriter for {output_file}")
                 parquet_writer = pq.ParquetWriter(
-                    str(output_file),
+                    str(partial_file),
                     schema,
                     compression="snappy",
                     # version='2.6',
@@ -298,32 +318,38 @@ def df_writer(queue: multiprocessing.Queue,
                 
                 # Concat existing + all buffered tables
                 all_tables = [existing_table] + tables_buffer
-                merged_table = pa.concat_tables(all_tables)
+                # Columns added or missing in the new rows are filled with nulls
+                merged_table = pa.concat_tables(all_tables, promote_options="default")
                 
                 logger.debug(f"Writing merged table with {merged_table.num_rows} rows to {output_file}")
                 
                 # Write merged table (overwrites file)
                 pq.write_table(
                     merged_table,
-                    str(output_file),
+                    str(partial_file),
                     compression="snappy",
                     write_statistics=False,
                 )
+                _publish_file(partial_file, output_file)
                 
                 logger.info(f"Cross-session append complete: {merged_table.num_rows} total rows")
                 rows_written = merged_table.num_rows
                 
             except Exception as e:
-                logger.error(f"Failed to merge tables for cross-session append: {e}")
-                raise
+                logger.exception(f"Failed to merge tables for cross-session append: {e}")
+                if error_event is not None:
+                    error_event.set()
         
         # Close PyArrow ParquetWriter to finalize file (for normal writes)
         if parquet_writer is not None:
             try:
                 parquet_writer.close()
+                _publish_file(partial_file, output_file)
                 logger.debug(f"Closed PyArrow ParquetWriter for {output_file}")
             except Exception as e:
                 logger.error(f"Error closing ParquetWriter: {e}")
+                if error_event is not None:
+                    error_event.set()
         
         logger.debug(f"Writer finished for {output_file}. Total rows written: {rows_written}")
         
@@ -502,6 +528,7 @@ class ParquetDataFrameWriter(BaseDataFrameWriter):
         # Use provided queue or create a new one
         self._queue: multiprocessing.Queue = queue if queue is not None else multiprocessing.Queue()
         self._error_event = threading.Event()
+        self._rejected_event = threading.Event()
 
         # Call base class constructor (will call _create_writer_thread)
         super().__init__(output_file, columns, logger)
@@ -517,6 +544,7 @@ class ParquetDataFrameWriter(BaseDataFrameWriter):
                 mode=self.mode,
                 row_group_size=self.row_group_size,
                 error_event=self._error_event,
+                rejected_event=self._rejected_event,
                 logger=self.logger,
             ),
             daemon=False,
@@ -558,14 +586,18 @@ class ParquetDataFrameWriter(BaseDataFrameWriter):
         self._queue.put(df)
         self.logger.debug(f"Queued {len(df)} rows for writing")
 
-    def close(self, timeout: float = 30.0):
+    def close(self, timeout: Optional[float] = None):
         """Close the writer and wait for all data to be written.
         
         This sends a sentinel to the writer thread and waits for it to finish.
         Should be called when all data has been written.
         
         Args:
-            timeout: Maximum seconds to wait for thread to finish.
+            timeout: Maximum seconds to wait for thread to finish. By default, wait until all the
+                data is on disk: merging into a large file can take longer than any fixed limit.
+
+        Raises:
+            RuntimeError: If the writer failed, or if it had to skip some of the data.
         """
         # Call parent close method
         super().close(timeout=timeout)
@@ -574,6 +606,12 @@ class ParquetDataFrameWriter(BaseDataFrameWriter):
         if self._error_event.is_set():
             self.logger.error("Writer encountered an error during shutdown")
             raise RuntimeError("Writer thread failed during shutdown")
+
+        if self._rejected_event.is_set():
+            raise RuntimeError(
+                f"Some rows were not written to {self.output_file} because of missing columns. "
+                "The valid ones were saved."
+            )
 
 
 def read_parquet_schema_df(uri: str) -> pd.DataFrame:

@@ -44,7 +44,7 @@ def _coreHD(network, logger: logging.Logger = logging.getLogger("dummy"), **kwar
     nodes = []
 
     try:
-        with open(network_fd, "w+") as tmp:
+        with open(network_path, "w+") as tmp:
             tmp.write(f"{network.num_vertices()} {network.num_edges()}\n")
 
             for edge in network.edges():
@@ -90,7 +90,7 @@ def _coreHD(network, logger: logging.Logger = logging.getLogger("dummy"), **kwar
                 except CalledProcessError as e:
                     raise RuntimeError(f"CoreHD binary failed on cmd '{cmd}': {e}") from e
 
-        with open(output_fd, "r+") as tmp:
+        with open(output_path, "r+") as tmp:
             lines = tmp.readlines()
             num_targets = targets_num_expression.parse(lines[0].strip())["targets"]
 

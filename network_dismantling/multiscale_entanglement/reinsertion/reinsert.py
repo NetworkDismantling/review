@@ -205,7 +205,7 @@ def get_network_file(network: Graph) -> str:
 
             static_id = network.vertex_properties["static_id"]
 
-            with open(network_fd, "w+") as tmp:
+            with open(network_path, "w+") as tmp:
                 for edge in network.edges():
                     tmp.write(f"{static_id[edge.source()]} {static_id[edge.target()]}\n")
 

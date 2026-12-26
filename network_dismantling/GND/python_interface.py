@@ -43,7 +43,7 @@ def _generalized_network_dismantling(
     assert network.num_vertices() == len(static_id), "Number of vertices mismatch"
     assert network.num_vertices() == static_id.a.max() + 1, "Node IDs are not consecutive"
     try:
-        with open(network_fd, "w+") as tmp:
+        with open(network_path, "w+") as tmp:
             for edge in network.edges():
                 tmp.write(f"{static_id[edge.source()] + 1} {static_id[edge.target()] + 1}\n")
 
@@ -71,9 +71,9 @@ def _generalized_network_dismantling(
                 f"--SortStrategy {reinsertion_strategy} "
             )
 
-            output = output_fd
+            output = output_path
         else:
-            output = broken_fd
+            output = broken_path
 
         for cmd in cmds:
             try:

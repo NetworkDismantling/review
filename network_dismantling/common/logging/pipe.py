@@ -1,42 +1,44 @@
 import logging
 import os
 import threading
-from typing import IO
 
 
-class LogPipe(threading.Thread, IO):
+class LogPipe(threading.Thread):
+    """Forward everything written to a pipe to a logger, one record per line.
 
-    def __init__(self, logger, level=logging.INFO):
-        """Setup the object with a logger and a loglevel
-        and start the thread
-        """
-        threading.Thread.__init__(self)
-        self.daemon = False
+    Use it as a context manager and pass it as ``stdout``/``stderr`` of a subprocess.
+    Leaving the block closes the write end and waits for the reader, so that every line
+    has been logged and neither the thread nor its descriptors outlive the block.
+    """
+
+    def __init__(self, logger: logging.Logger, level: int = logging.INFO):
+        super().__init__(name="LogPipe", daemon=True)
         self.level = level
         self.logger = logger
-        self.fdRead, self.fdWrite = os.pipe()
-        self.pipeReader = os.fdopen(self.fdRead)
+        read_fd, self._write_fd = os.pipe()
+        self._reader = os.fdopen(read_fd, errors="replace")
         self.start()
 
-    def fileno(self):
-        """Return the write file descriptor of the pipe"""
-        return self.fdWrite
+    def fileno(self) -> int:
+        """Return the write file descriptor of the pipe."""
+        return self._write_fd
 
     def run(self):
-        """Run the thread, logging everything."""
-        for line in iter(self.pipeReader.readline, ''):
-            self.logger.log(self.level, line.strip('\n'))
-
-        self.pipeReader.close()
+        """Log every line until all the write ends are closed."""
+        with self._reader:
+            for line in self._reader:
+                self.logger.log(self.level, line.rstrip("\n"))
 
     def close(self):
-        """Close the write end of the pipe."""
-        os.close(self.fdWrite)
+        """Close the write end and wait for the pending lines to be logged."""
+        if self._write_fd is None:
+            return
+        os.close(self._write_fd)
+        self._write_fd = None
+        self.join()
 
-    def write(self, message):
-        """If your code has something like sys.stdout.write"""
-        self.logger.log(self.level, message)
+    def __enter__(self) -> "LogPipe":
+        return self
 
-    def flush(self):
-        """If you code has something like this sys.stdout.flush"""
-        pass
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()

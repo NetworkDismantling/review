@@ -10,21 +10,21 @@ BOOST_LIB_FILE := boost_python$(BOOST_LIB_VERSION)
 # Allow overriding compiler (e.g., CXX=clang++ make)
 CXX ?= g++
 
-# -fPIC
-CFLAGS := -shared -Wall -O3 -march=native -g -Wno-deprecated -DBOOST -std=c++11
-CInc := -I$(BOOST_INC) -I$(PYTHON_INC) -I.
+FLAGS := -Wall -O3 -march=native -g -Wno-deprecated -Wno-deprecated-declarations -DBOOST -std=gnu++14
+CInc := -I$(BOOST_INC) -I.
+CLinkFlags = -L$(BOOST_LIB_LOCATION) -Wl,-rpath,$(BOOST_LIB_LOCATION) -lboost_program_options
 
-# -lpython$(PYTHON_VERSION) -l$(BOOST_LIB_FILE)
-CLinkFlags = -L$(BOOST_LIB_LOCATION) -Wl,-Bstatic -lboost_program_options -Wl,-Bdynamic
-
-# uncomment the following line if you have an openmp-compliant compiler
-OMP=1
+# Apple clang has no OpenMP runtime: build the serial version there. Set OMP=0 to do so elsewhere.
+ifeq ($(shell uname -s),Darwin)
+	OMP ?= 0
+else
+	OMP ?= 1
+endif
 
 ifeq ($(OMP),1)
-	CFLAGS +=-fopenmp -DOMP
-	CLinkFlags +=-lgomp
+	FLAGS += -fopenmp -DOMP
 else
-	CFLAGS +=-Wno-unknown-pragmas
+	FLAGS += -Wno-unknown-pragmas
 endif
 
 BIN=decycler reverse-greedy
@@ -35,7 +35,7 @@ decycler: decycler.cpp proba.hpp real_type.hpp mes.hpp
 	${CXX} ${FLAGS} ${CInc} decycler.cpp ${LIBS} -o $@ $(CLinkFlags)
 
 reverse-greedy: reverse-greedy.cpp real_type.hpp
-	${CXX} ${FLAGS} reverse-greedy.cpp ${LIBS} -o $@ $(CLinkFlags)
+	${CXX} ${FLAGS} ${CInc} reverse-greedy.cpp ${LIBS} -o $@ $(CLinkFlags)
 clean:
 	rm -f $(BIN) *.o
 

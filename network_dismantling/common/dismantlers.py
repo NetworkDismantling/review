@@ -5,7 +5,7 @@ from typing import Dict, Callable, Union, Optional, Tuple
 
 import numpy as np
 from graph_tool import Graph, VertexPropertyMap, GraphView
-from graph_tool.topology import label_components, kcore_decomposition
+from graph_tool.structure import label_components, kcore_decomposition
 from scipy.integrate import simpson
 
 from network_dismantling.common.df_helpers import RemovalsColumns

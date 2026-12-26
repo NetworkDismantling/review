@@ -19,7 +19,7 @@ def setup(*args,
     from subprocess import check_output
 
     cd_cmd = f"cd {folder} && "
-    cmd = "mkdir -p build && cd build && cmake .. && make"
+    cmd = "mkdir -p build && cd build && cmake --fresh .. && make"
 
     try:
         logger.info(check_output(cd_cmd + cmd, shell=True, text=True))

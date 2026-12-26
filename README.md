@@ -111,8 +111,7 @@ See the [Citations file](CITATIONS.md) for more information.**
 ## Setup
 
 > **NEW: Simplified Setup with Pixi (Recommended)**  
-> We now use [Pixi](https://pixi.sh/) for environment management, which simplifies the setup significantly.  
-> See the detailed [SETUP_GUIDE.md](SETUP_GUIDE.md) for the new workflow.
+> We now use [Pixi](https://pixi.sh/) for environment management, which simplifies the setup significantly.
 
 **Quick Start:**
 ```bash
@@ -121,12 +120,12 @@ curl -fsSL https://pixi.sh/install.sh | bash
 
 # Clone and setup
 cd review
-# pixi install              # Install dependencies [OPTIONAL, setup-all also does this]
-pixi run setup-all        # Install PyTorch + compile C++ code
+pixi run install-local          # Install the dependencies and compile the C++ code
+pixi run -e gdl install-local   # Same, with PyTorch: only needed by GDM and CoreGDM
 ```
 
 **Why Pixi?**
-- ✅ Automatic CUDA version detection for PyTorch
+- ✅ PyTorch build (CUDA or CPU) chosen by Pixi for the machine
 - ✅ Proper handling of build dependencies (Boost, CMake, graph-tool)
 - ✅ Single command setup (no multiple conda environments)
 - ✅ Cross-platform support (Linux, macOS, Windows WSL)

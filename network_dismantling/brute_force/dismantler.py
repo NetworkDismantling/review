@@ -4,7 +4,7 @@ from itertools import combinations, chain
 from pathlib import Path
 
 import numpy as np
-from graph_tool.topology import label_largest_component
+from graph_tool.structure import label_largest_component
 from tqdm import tqdm
 
 from network_dismantling.common.dataset_providers import storage_provider

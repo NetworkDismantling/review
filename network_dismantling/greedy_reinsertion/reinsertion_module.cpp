@@ -29,7 +29,7 @@
  */
 
 #include <graph.hh>
-#include <graph_python_interface.hh>
+#include <python_interface.hh>
 
 #include <boost/python.hpp>
 #include <boost/pending/disjoint_sets.hpp>

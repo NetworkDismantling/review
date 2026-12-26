@@ -123,7 +123,7 @@ def training_data_extractor(g, threshold=None,
         out_features["betweenness_centrality"] = betweenness_centrality
 
     if features_dict["kcore"]:
-        from graph_tool.topology import kcore_decomposition
+        from graph_tool.structure import kcore_decomposition
 
         # K-core
         logger.debug("Computing the K-core and normalising it")
@@ -137,7 +137,7 @@ def training_data_extractor(g, threshold=None,
     logger.debug("Adding Properties")
 
     if compute_targets is True:
-        from graph_tool.topology import label_largest_component
+        from graph_tool.structure import label_largest_component
 
         targets = g.new_vertex_property("float")
         g.vertex_properties[target_property_name] = targets

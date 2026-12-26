@@ -36,9 +36,9 @@ if(POLICY CMP0167)
 endif()
 
 # Set C++ standard
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_EXTENSIONS ON)
 
 # Position Independent Code for shared libraries
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -59,7 +59,7 @@ message(STATUS "CMAKE_CXX_COMPILER: ${CMAKE_CXX_COMPILER}")
 include_directories(tsl)
 
 # Find Python3
-find_package(Python3 COMPONENTS Development NumPy)
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module NumPy)
 
 if(Python3_FOUND)
     include_directories(${Python3_INCLUDE_DIRS})
@@ -99,7 +99,19 @@ if (NOT EXISTS "${GRAPH_TOOL_INCLUDE_DIR}" OR NOT IS_DIRECTORY "${GRAPH_TOOL_INC
     message(FATAL_ERROR "Graph-tool include directory not found: ${GRAPH_TOOL_INCLUDE_DIR}")
 endif()
 
-include_directories(${GRAPH_TOOL_INCLUDE_DIR})
+# graph-tool >= 4 ships its headers in the source layout; these are the include paths and the
+# forced visibility header of its own pkg-config file (graph-tool-py*.pc).
+set(GRAPH_TOOL_CORE_INCLUDE_DIR "${GRAPH_TOOL_INCLUDE_DIR}/src/graph")
+if(NOT EXISTS "${GRAPH_TOOL_CORE_INCLUDE_DIR}/graph.hh")
+    message(FATAL_ERROR "graph-tool >= 4 is required: ${GRAPH_TOOL_CORE_INCLUDE_DIR}/graph.hh not found")
+endif()
+
+include_directories(
+    ${GRAPH_TOOL_INCLUDE_DIR}
+    ${GRAPH_TOOL_INCLUDE_DIR}/boost-workaround
+    ${GRAPH_TOOL_INCLUDE_DIR}/pcg-cpp
+    ${GRAPH_TOOL_CORE_INCLUDE_DIR}
+)
 link_directories(${GRAPH_TOOL_LIB_DIR})
 
 message(STATUS "Graph-tool include: ${GRAPH_TOOL_INCLUDE_DIR}")
@@ -157,6 +169,7 @@ add_library(dismantler MODULE
 target_compile_options(dismantler PRIVATE
     -O3
     -march=native
+    "SHELL:-include ${GRAPH_TOOL_CORE_INCLUDE_DIR}/visibility.hh"
     $<$<CONFIG:Debug>:-g>
     $<$<CONFIG:Debug>:-O0>
 )
@@ -174,7 +187,7 @@ set_target_properties(dismantler PROPERTIES
 if(APPLE)
     # macOS: Use dynamic lookup for Python and graph_tool symbols
     # graph_tool must be imported in Python before importing this module
-    get_filename_component(PYTHON_LIB_DIR "${Python3_LIBRARIES}" DIRECTORY)
+    set(PYTHON_LIB_DIR "${CONDA_PREFIX}/lib")
     
     set_target_properties(dismantler PROPERTIES
         MACOSX_RPATH ON
@@ -195,7 +208,7 @@ if(APPLE)
 elseif(UNIX)
     # Linux: Use RPATH and allow undefined symbols
     # graph_tool must be imported in Python before importing this module
-    get_filename_component(PYTHON_LIB_DIR "${Python3_LIBRARIES}" DIRECTORY)
+    set(PYTHON_LIB_DIR "${CONDA_PREFIX}/lib")
     
     set_target_properties(dismantler PROPERTIES
         INSTALL_RPATH "$ORIGIN:${PYTHON_LIB_DIR}:${Boost_LIBRARY_DIRS}:${GRAPH_TOOL_LIB_DIR}"

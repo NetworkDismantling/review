@@ -18,9 +18,10 @@
 
 import importlib
 import logging
+import sys
+import types
 from pathlib import Path
 
-from network_dismantling._setup_hook import registry
 from setuptools import setup, find_packages
 from setuptools.command.develop import develop
 from setuptools.command.egg_info import egg_info
@@ -28,12 +29,32 @@ from setuptools.command.install import install
 
 logger = logging.getLogger(__name__)
 
-package_folder = Path(__file__).parent / "network_dismantling"
+package_folder = Path(__file__).resolve().parent / "network_dismantling"
 
-for folder in package_folder.iterdir():
-    if folder.is_dir() and (folder / "setup_hook.py").exists():
-        # logger.info(f"Loading {folder.name}")
-        module = importlib.import_module(f"network_dismantling.{folder.name}.setup_hook")
+
+def load_setup_hooks() -> list:
+    """Import every ``setup_hook.py`` and return the registered hooks.
+
+    Importing ``network_dismantling`` itself loads the compiled backends, which do not exist
+    yet on a fresh clone (or target another Python version after an upgrade). A placeholder
+    parent package lets the hooks be imported without running the real ``__init__.py``.
+    """
+    placeholder = types.ModuleType("network_dismantling")
+    placeholder.__path__ = [str(package_folder)]
+    sys.modules["network_dismantling"] = placeholder
+
+    try:
+        registry = importlib.import_module("network_dismantling._setup_hook").registry
+
+        for hook_file in sorted(package_folder.glob("*/setup_hook.py")):
+            importlib.import_module(f"network_dismantling.{hook_file.parent.name}.setup_hook")
+    finally:
+        del sys.modules["network_dismantling"]
+
+    return registry
+
+
+registry = load_setup_hooks()
 
 
 class CustomInstallCommand(install):

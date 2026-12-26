@@ -59,7 +59,7 @@ def VertexEnt(G: Graph, belta=None,
     # The rows and columns are ordered according to the nodes in nodelist.
     # If nodelist is None, then the ordering is produced by G.nodes().
     from graph_tool.spectral import adjacency
-    from graph_tool.topology import label_components
+    from graph_tool.structure import label_components
     from tqdm.auto import tqdm
 
     assert not G.is_directed()

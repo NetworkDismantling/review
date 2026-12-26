@@ -207,8 +207,11 @@ dataset.tar.gz
 # CMakelists
 
 CMakeLists.txt
+# Needed to build the native extension from a clean clone
+!network_dismantling/greedy_reinsertion/CMakeLists.txt
 
 # Xcode
 *.dSYM/
 .cmake
 *.lock
+!pixi.lock

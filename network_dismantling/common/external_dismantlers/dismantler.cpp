@@ -12,7 +12,7 @@
 
 #ifdef GRAPH_TOOL
 #include <graph.hh>
-#include <graph_python_interface.hh>
+#include <python_interface.hh>
 #endif
 
 #ifdef BOOST

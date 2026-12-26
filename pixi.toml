@@ -1,17 +1,13 @@
 # ============================================================================
 # Network Dismantling Framework - Pixi Configuration
 # ============================================================================
-# This configuration manages conda dependencies for the Network Dismantling 
-# framework. PyTorch and PyTorch Geometric are installed separately via 
-# dynamic detection to handle different CUDA versions correctly.
+# Two environments:
+#   default   every method that does not need deep learning
+#   gdl       default + PyTorch and PyTorch Geometric, for GDM and CoreGDM
 #
-# Complete Setup Workflow:
-#   1. pixi install                    # Install conda dependencies
-#   2. pixi run setup-pytorch          # Auto-detect CUDA and install PyTorch/PyG
-#   3. pixi run install-local          # Compile and install local package
-#
-# Or use the all-in-one command:
-#   pixi run setup-all
+# Setup (add `-e gdl` to both commands for the second one):
+#   1. pixi install
+#   2. pixi run install-local          # Compile and install the local package
 # ============================================================================
 
 [workspace]
@@ -24,7 +20,13 @@ documentation = "https://github.com/NetworkDismantling/review/"
 readme = "README.md"
 version = "0.1.0"
 
-platforms = ["osx-arm64", "linux-64"]
+platforms = [
+    "osx-arm64",
+    # Pixi picks the first Linux entry whose declared driver fits the machine.
+    { name = "linux-64-cuda13", subdir = "linux-64", cuda = { driver = "13", arch = "7.5" } },
+    { name = "linux-64-cuda12", subdir = "linux-64", cuda = { driver = "12", arch = "7.5" } },
+    { name = "linux-64-cpu", subdir = "linux-64" },
+]
 
 # ============================================================================
 # Common Dependencies (all environments)
@@ -32,47 +34,47 @@ platforms = ["osx-arm64", "linux-64"]
 
 [dependencies]
 # Core Python packages
-pip = ">=26.0.1"
-python = ">=3.12,<3.14"
+pip = ">=26.3.1,<27"
+python = "3.14.*"
 
 # Data Science Stack
-pandas = ">=3.0.0"
-numpy = ">=2.4.2"
-scipy = ">=1.17.0,<2"
-matplotlib = ">=3.10.8"
-seaborn = ">=0.13.2"
-pandas-stubs = ">=3.0.0.260204"
+pandas = ">=3.1.2,<4"
+numpy = ">=2.5.5,<3"
+scipy = ">=1.18.1,<2"
+matplotlib = ">=3.11.2,<4"
+seaborn = ">=0.13.2,<0.14"
+pandas-stubs = ">=3.1.2.261202,<4"
 
 # Utilities
-tqdm = ">=4.67.3"
+tqdm = ">=4.70.2,<5"
 dill = ">=0.4.1,<0.5"
-parse = ">=1.21.0,<2"
+parse = ">=1.22.4,<2"
+networkx = ">=3.5"
 
 # Data formats
-pyarrow = ">=23.0.0,<24"
-fastparquet = ">=2025.12.0,<2026"
+pyarrow = ">=26.0.1,<27"
 
 # Jupyter
-ipywidgets = ">=8.1.8"
-jupyter = ">=1.1.1"
-jupyterlab = ">=4.5.3"
+ipywidgets = ">=8.1.9,<9"
+jupyter = ">=1.1.1,<2"
+jupyterlab = ">=4.7.0,<5"
 
 # Graph-tool (conda-only, reason we use Pixi!)
-graph-tool = ">=2.95"
-libboost = ">=1.86.0"
-libboost-devel = ">=1.86.0"
-libboost-headers = ">=1.86.0"
-libboost-python = ">=1.86.0"
-libboost-python-devel = ">=1.86.0"
+graph-tool = ">=4.6,<5"
+libboost = ">=1.90.0,<2"
+libboost-devel = ">=1.90.0,<2"
+libboost-headers = ">=1.90.0,<2"
+libboost-python = ">=1.90.0,<2"
+libboost-python-devel = ">=1.90.0,<2"
 
 # Build tools
-cmake = ">=4.2.1"
+cmake = ">=4.5.1,<5"
 
 # Testing
-pytest = ">=9.0.2"
+pytest = ">=9.2.0,<10"
 
 # IDE integration
-pixi-pycharm = ">=0.0.10,<0.0.11"
+pixi-pycharm = ">=0.0.13,<0.0.14"
 
 # ============================================================================
 # PyPI Dependencies
@@ -80,12 +82,7 @@ pixi-pycharm = ">=0.0.10,<0.0.11"
 
 [pypi-dependencies]
 # PyPI-only packages
-deadpool-executor = ">=2025.2.2"
-
-# NOTE: PyTorch and PyTorch Geometric are NOT installed here!
-# They are installed dynamically via: pixi run setup-pytorch
-# This allows automatic detection of CUDA version and installation of 
-# the correct wheels without hardcoding versions.
+deadpool-executor = ">=2026.11.4, <2027"
 
 # NOTE: Local package (NetworkDismantling) is NOT installed here!
 # It must be installed AFTER the environment is ready using: pixi run install-local
@@ -93,21 +90,29 @@ deadpool-executor = ">=2025.2.2"
 # to be available in an activated environment (CONDA_PREFIX must be set for Makefiles).
 
 # ============================================================================
+# Graph deep learning (GDM, CoreGDM)
+# ============================================================================
+
+# From conda-forge and not from the official wheels: GDM uses graph-tool and PyTorch in the same
+# process, and the wheels ship their own OpenMP runtime (on macOS the process aborts).
+[feature.gdl.dependencies]
+pytorch = ">=2.15.0,<3"
+pytorch_geometric = ">=2.8.1,<3"
+
+[feature.gdl.target."linux-64-cuda*".dependencies]
+pytorch-gpu = "*"
+
+[environments]
+gdl = ["gdl"]
+
+# ============================================================================
 # Tasks
 # ============================================================================
 
 [tasks]
 # === Setup Tasks (run after pixi install) ===
-
-# Step 1: Install PyTorch and PyG with automatic CUDA detection
-setup-pytorch = { cmd = "python setup_pytorch.py", description = "Auto-detect CUDA and install PyTorch/PyG" }
-
-# Step 2: Compile and install local package (requires activated environment)
-install-local = { cmd = "pip install -e . --no-build-isolation", description = "Install NetworkDismantling package" }
-install-local-clean = { cmd = "pip install -e . --no-build-isolation --force-reinstall", description = "Reinstall NetworkDismantling package" }
-
-# All-in-one setup (recommended for first-time setup)
-setup-all = { cmd = "python setup_pytorch.py && pip install -e . --no-build-isolation", description = "Complete setup: PyTorch + local package" }
+install-local = { cmd = "pip install -e . --no-build-isolation", description = "Compile and install the local package" }
+install-local-clean = { cmd = "pip install -e . --no-build-isolation --force-reinstall", description = "Reinstall the local package" }
 
 # === Testing ===
 test = "python -m pytest tests/ -v"
@@ -119,10 +124,10 @@ jupyter = "jupyter lab"
 notebook = "jupyter notebook"
 
 # === Environment Info ===
-info = { cmd = "python -c \"import sys; print(f'Python: {sys.version}'); import torch; print(f'PyTorch: {torch.__version__}'); print(f'CUDA available: {torch.cuda.is_available()}'); print(f'CUDA version: {torch.version.cuda if torch.cuda.is_available() else None}'); import torch_geometric; print(f'PyG: {torch_geometric.__version__}')\"", description = "Show environment information" }
-verify = { cmd = "python verify_env.py", description = "Verify environment setup" }
+info = { cmd = "python -c \"import sys, graph_tool, network_dismantling as nd; print(sys.version); print('graph-tool', graph_tool.__version__); print(len(nd.dismantling_methods), 'methods'); print('unavailable:', nd.unavailable_modules)\"", description = "Show the versions and the available methods" }
 
 # === Maintenance ===
 clean-cache = "rm -rf .pixi/envs/*/lib/python*/site-packages/__pycache__"
-clean-build = { cmd = "find . -name '*.o' -delete && find . -name '*.so' -delete && find network_dismantling -type d -name build -exec rm -rf {} + 2>/dev/null || true", description = "Clean compiled artifacts" }
+# Run it after upgrading the environment: `make` does not notice that the libraries have changed.
+clean-build = { cmd = "find network_dismantling -name Makefile -not -path '*/build/*' -execdir make clean ';' && find network_dismantling '(' -name '*.o' -o -name '*.so' ')' -delete && find network_dismantling -type d -name build -prune -exec rm -rf {} +", description = "Remove the compiled artifacts of the package" }
 

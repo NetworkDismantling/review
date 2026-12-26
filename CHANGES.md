@@ -35,6 +35,12 @@
 - The nodes put back are the same as before. In the +R methods that sort by degree (GND, Network Entanglement, Vertex Entanglement), nodes with the same degree are now sorted by index, while their order used to be arbitrary: the number of removals does not change, the AUC may slightly change. The degree counts the distinct neighbors.
 - An unknown method, parameter or value is reported before anything is run.
 
+## Dynamic Heuristics
+
+- Degree, eigenvector centrality, PageRank and betweenness computed again after each removal are methods like the others: `degree_dynamic`, `eigenvector_centrality_dynamic`, `pagerank_dynamic` and `betweenness_centrality_dynamic`. `-H all` includes them.
+- They are compiled. Only the component of the removed node is scored again, starting from the previous scores.
+- Nodes whose scores only differ by the rounding error are tied, and the first is removed. The result does not depend on the number of threads.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.
@@ -60,7 +66,7 @@
 
 ### Removed
 - The storage in single CSV and Parquet files (`common/storage/pandas/`, `common/df_helpers.py`) and `utils/migrate_to_parquet.py`, replaced by the importer.
-- `heuristics/dismantler.py`: the heuristics are in `dismantler.py`. Computing them again after each removal is not available for now.
+- `heuristics/dismantler.py`: the heuristics are in `dismantler.py`, also those computed again after each removal.
 - The early stopping of the step-by-step dismantlers, and other unused helpers. `dill` is no longer needed.
 
 ### Bug Fixes

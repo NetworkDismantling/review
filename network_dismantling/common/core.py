@@ -5,10 +5,12 @@ try:
     from network_dismantling._core import (
         Components,
         Graph as CoreGraph,
+        NodeMetric,
         ReinsertionCriterion,
         best_attacks,
         greedy_reinsertion,
         lcc_threshold_dismantler,
+        rescored_removals,
         two_core_threshold_dismantler,
     )
 except ImportError as e:
@@ -20,10 +22,12 @@ except ImportError as e:
 __all__ = [
     "Components",
     "CoreGraph",
+    "NodeMetric",
     "ReinsertionCriterion",
     "best_attacks",
     "greedy_reinsertion",
     "lcc_threshold_dismantler",
+    "rescored_removals",
     "to_core_graph",
     "two_core_threshold_dismantler",
 ]

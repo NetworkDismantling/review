@@ -12,6 +12,7 @@
 #include "dismantlers.hpp"
 #include "graph.hpp"
 #include "reinsertion.hpp"
+#include "rescoring.hpp"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -56,7 +57,8 @@ nb::tuple run_dismantler(const ndbench::Graph& graph, NodeArray order,
 }  // namespace
 
 NB_MODULE(_core, m) {
-    m.doc() = "Compiled core: graph, incremental components, dismantlers, reinsertion and brute force.";
+    m.doc() = "Compiled core: graph, incremental components, dismantlers, node metrics, reinsertion and brute "
+              "force.";
 
     nb::class_<ndbench::Graph>(
         m, "Graph",
@@ -140,6 +142,31 @@ NB_MODULE(_core, m) {
         "Nodes that would create a component larger than max_component_size are never put back. If\n"
         "more nodes are equally good, the first in the sequence is put back. Return the nodes put\n"
         "back, in order. If there are removed nodes, at least one is left out.");
+
+    nb::enum_<ndbench::NodeMetric>(m, "NodeMetric",
+                                   "Node metrics that can be computed again after each removal.")
+        .value("DEGREE", ndbench::NodeMetric::degree, "Number of edges.")
+        .value("PAGERANK", ndbench::NodeMetric::pagerank, "PageRank, with damping factor 0.85.")
+        .value("EIGENVECTOR", ndbench::NodeMetric::eigenvector,
+               "Leading eigenvector of the adjacency matrix.")
+        .value("BETWEENNESS", ndbench::NodeMetric::betweenness, "Shortest-path betweenness.");
+
+    m.def(
+        "rescored_removals",
+        [](const ndbench::Graph& graph, ndbench::NodeMetric metric, std::int64_t stop_condition,
+           int num_threads) {
+            std::vector<std::int64_t> removed;
+            {
+                nb::gil_scoped_release release;
+                removed = ndbench::rescored_removals(graph, metric, stop_condition, num_threads);
+            }
+            return to_numpy(std::move(removed));
+        },
+        "graph"_a, "metric"_a, "stop_condition"_a, "num_threads"_a = 1,
+        "Remove the node with the highest score, compute the scores again, and so on.\n\n"
+        "Stop when the largest component is not larger than stop_condition. If more nodes have the\n"
+        "same score, except for the rounding error, the first is removed. Return the removed nodes,\n"
+        "in order. They do not depend on num_threads.");
 
     m.def(
         "best_attacks",

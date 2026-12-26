@@ -50,12 +50,10 @@ from network_dismantling.common.static_dismantlers import component_sizes
 from network_dismantling.common.storage.run_identity import make_run_id, network_hash
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.GDM.model_files import ModelConfig
-from network_dismantling.registry import find_variant, format_key
+from network_dismantling.registry import dismantling_methods, find_variant, format_key
 
 # Names that are not in the registry
 LEGACY_NAMES = {f"collective_influence_ell{level}": f"CollectiveInfluenceL{level}" for level in (1, 2, 3)}
-# Those whose scores could also be computed again after each removal. This is no longer available
-RESCORED_METHODS = ("degree", "eigenvector_centrality", "pagerank", "betweenness_centrality")
 # Value of the parameter `model` when only the best run was saved, without its model
 UNKNOWN_MODEL = "unknown"
 
@@ -151,6 +149,9 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
             raise RejectedRun(f"the description of the model is not valid: {e}") from None
     else:
         name = LEGACY_NAMES.get(row["heuristic"], row["heuristic"])
+        if str(row.get("static")) == "False" and f"{name}_dynamic" in dismantling_methods:
+            # Same name as the method whose scores are computed only once
+            name = f"{name}_dynamic"
         model = UNKNOWN_MODEL
 
     try:
@@ -161,8 +162,6 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
     parameters = dict(variant.parameters)
     if variant.method.best_of == "model":
         parameters["model"] = model
-    if variant.method.key in RESCORED_METHODS and str(row.get("static")) == "False":
-        parameters["dynamic"] = True
     if variant.reinsertion is None:
         return variant.method.key, parameters, None
 

@@ -86,6 +86,7 @@ def _run_method(method, network: Graph, stop_condition: int):
     return method(
         network.copy(),
         stop_condition=stop_condition,
+        generator_args={"stop_condition": stop_condition},
         logger=logger,
     )
 
@@ -341,21 +342,16 @@ class TestMethodMetadata:
             assert method.short_name, f"{key}: empty short_name"
             assert isinstance(method.short_name, str), f"{key}: short_name is not a string"
 
-    def test_heuristic_is_static(self):
-        """All heuristics should produce static=True output."""
+    def test_only_the_dynamic_heuristics_are_not_static(self):
         from network_dismantling import dismantling_methods
 
         methods = _get_heuristic_methods()
         karate = _prepare_graph(gt_collection["karate"], name="meta_karate")
         stop_condition = int(np.ceil(karate.num_vertices() * 0.1))
 
-        for key in ["degree"]:  # Test just one to avoid slowness
-            method = methods[key]
-            output = _run_method(method, karate, stop_condition)
-            # dynamic=None for heuristics → `not None` = True
-            assert output["static"] is True or output["static"] is None, (
-                f"{key}: static should be True for heuristics"
-            )
+        for key in ["degree", "degree_dynamic"]:  # Not all, to avoid slowness
+            output = _run_method(methods[key], karate.copy(), stop_condition)
+            assert output["static"] is (key == "degree")
 
     def test_all_methods_discoverable(self):
         """All python_interface.py modules should have been auto-discovered."""

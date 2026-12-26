@@ -218,18 +218,12 @@ def enqueued(original_function=None,
 
 def dismantler_wrapper(
         original_function=None,
-        dynamic: bool = False,
         predictor: Callable = get_predictions,
         dismantler: Callable = static_threshold_dismantler,
 ):
     """
     https://stackoverflow.com/questions/3888158/making-decorators-with-optional-arguments
     """
-
-    if dynamic:
-        # This will be SLOW. We use the python dismantler...
-        # Register the dynamic method using a function instead of the decorator
-        pass
 
     def _decorate(function):
         @wraps(function)

@@ -90,6 +90,9 @@ This library integrates and provides a common interface to the following algorit
     - PageRank
     - Random
 
+The node heuristics, except Random, can also be computed again after each removal: add `_dynamic` to the name, e.g.
+`-H degree_dynamic betweenness_centrality_dynamic`.
+
 The removals of any algorithm can be reduced with a **reinsertion**: some of the removed nodes are put back, one at a
 time, while the components remain smaller than the target. Three criteria are available for the choice of the node:
 

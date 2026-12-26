@@ -45,11 +45,7 @@ def _variant_names(row) -> Tuple[str, str]:
     return name, key if len(variant.parameters) < len(parameters) else name
 
 
-def _is_static(method_key: str, parameters: str) -> bool:
-    if json.loads(parameters).get("dynamic"):
-        # Only in the imported runs, see `import_results.py`
-        return False
-
+def _is_static(method_key: str) -> bool:
     # Methods that need a missing package are not registered
     method = dismantling_methods.get(method_key)
 
@@ -106,7 +102,7 @@ def read_run_frame(
         )
         df = df.loc[sorted(best.index)].reset_index(drop=True)
 
-    df["static"] = [_is_static(*row) for row in zip(df["method"], df["parameters"])]
+    df["static"] = df["method"].map(_is_static)
     if include_removals:
         df["removals"] = _read_removals(paths, df["run_id"])
 

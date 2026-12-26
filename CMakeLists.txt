@@ -12,7 +12,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 find_package(Python 3.14 REQUIRED COMPONENTS Interpreter Development.Module)
 find_package(nanobind CONFIG REQUIRED)
 
-# Core: graph, incremental components, dismantlers, reinsertion and brute force
+# Core: graph, incremental components, dismantlers, node metrics, reinsertion and brute force
 nanobind_add_module(_core NB_STATIC
     src/core/attacks.cpp
     src/core/bindings.cpp
@@ -20,7 +20,9 @@ nanobind_add_module(_core NB_STATIC
     src/core/dismantlers.cpp
     src/core/forest.cpp
     src/core/graph.cpp
+    src/core/metrics.cpp
     src/core/reinsertion.cpp
+    src/core/rescoring.cpp
 )
 target_compile_features(_core PRIVATE cxx_std_20)
 target_compile_options(_core PRIVATE -Wall -Wextra)

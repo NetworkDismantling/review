@@ -23,20 +23,22 @@ wrapped with :func:`~network_dismantling.common.dismantlers.dismantler_wrapper`
 and registered via :func:`~network_dismantling._sorters.dismantling_method` so
 that they are automatically available in the main CLI (``dismantler.py``).
 
-Both **static** (scored once, then removed in order) and **dynamic** (re-scored
-after every removal) variants are registered where applicable.
+The scores are computed once, on the whole network, or again after each removal: these methods have
+the suffix ``_dynamic``, and are implemented in ``src/core/rescoring.cpp``.
 """
 
-from graph_tool import Graph
+import numpy as np
+from graph_tool import Graph, openmp_get_num_threads
 
 from network_dismantling._sorters import dismantling_method
+from network_dismantling.common.core import NodeMetric, rescored_removals, to_core_graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
-
+from network_dismantling.common.reinsertion import removal_scores
 from network_dismantling.heuristics.sorters import (
+    get_betweenness_centrality,
     get_degree,
     get_eigenvector_centrality,
     get_pagerank,
-    get_betweenness_centrality,
     get_random,
 )
 
@@ -97,3 +99,73 @@ def betweenness_centrality(network: Graph, **kwargs):
 @dismantler_wrapper
 def random(network: Graph, **kwargs):
     return get_random(network)
+
+
+# ---------------------------------------------------------------------------
+# Dynamic heuristics (scored again after each removal)
+# ---------------------------------------------------------------------------
+
+def _rescored(network: Graph, metric: NodeMetric, stop_condition: int) -> np.ndarray:
+    """Remove the node with the highest score, compute the scores again, and so on.
+
+    Args:
+        network: The network.
+        metric: How the nodes are scored.
+        stop_condition: Target size of the LCC.
+
+    Returns:
+        The position of each vertex in the order of removal, from the highest. 0 is not removed.
+    """
+    removed = rescored_removals(
+        to_core_graph(network), metric, stop_condition, num_threads=openmp_get_num_threads(),
+    )
+
+    return removal_scores(network, removed, reinserted=[], order="original")
+
+
+@dismantling_method(
+    name="Degree (dynamic)",
+    short_name="Degree (dynamic)",
+    method_type="heuristic",
+    description="Remove the node with the highest degree, computed again after each removal.",
+    dynamic=True,
+)
+@dismantler_wrapper
+def degree_dynamic(network: Graph, stop_condition: int, **kwargs):
+    return _rescored(network, NodeMetric.DEGREE, stop_condition)
+
+
+@dismantling_method(
+    name="Eigenvector Centrality (dynamic)",
+    short_name="EigC (dynamic)",
+    method_type="heuristic",
+    description="Remove the node with the highest eigenvector centrality, computed again after each removal.",
+    dynamic=True,
+)
+@dismantler_wrapper
+def eigenvector_centrality_dynamic(network: Graph, stop_condition: int, **kwargs):
+    return _rescored(network, NodeMetric.EIGENVECTOR, stop_condition)
+
+
+@dismantling_method(
+    name="PageRank (dynamic)",
+    short_name="PR (dynamic)",
+    method_type="heuristic",
+    description="Remove the node with the highest PageRank score, computed again after each removal.",
+    dynamic=True,
+)
+@dismantler_wrapper
+def pagerank_dynamic(network: Graph, stop_condition: int, **kwargs):
+    return _rescored(network, NodeMetric.PAGERANK, stop_condition)
+
+
+@dismantling_method(
+    name="Betweenness Centrality (dynamic)",
+    short_name="BC (dynamic)",
+    method_type="heuristic",
+    description="Remove the node with the highest betweenness centrality, computed again after each removal.",
+    dynamic=True,
+)
+@dismantler_wrapper
+def betweenness_centrality_dynamic(network: Graph, stop_condition: int, **kwargs):
+    return _rescored(network, NodeMetric.BETWEENNESS, stop_condition)

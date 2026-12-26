@@ -140,7 +140,7 @@ def test_old_names_and_scores_computed_again(folder, network):
     runs = stored(folder)
     assert dict(zip(runs["method"], runs["parameters"])) == {
         "CollectiveInfluence": '{"l":2}',
-        "degree": '{"dynamic":true}',
+        "degree_dynamic": "{}",
         "ExplosiveImmunization": '{"candidates":1000,"sigma":1}',
     }
 

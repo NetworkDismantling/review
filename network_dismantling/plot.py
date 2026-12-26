@@ -64,7 +64,7 @@ replace_labels = {
     "Betweenness Centrality": "BC",
     "Degree": "D",
 
-    "Degree (Dynamic)": "AD",
+    "Degree (dynamic)": "AD",
 }
 
 # Define run columns to match the runs

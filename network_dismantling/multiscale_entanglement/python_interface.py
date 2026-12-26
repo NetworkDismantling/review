@@ -42,7 +42,7 @@ for scale, symbol, beta, plot_color in [
         f"network_entanglement_{scale}_reinsertion",
         parameters={"beta": beta},
         reinsertion=smallest_component,
-        reinsertion_parameters={"ties": "index", "order": "degree"},
+        reinsertion_parameters={"ties": "index", "order": "degree", "target": "threshold"},
         name=f"{name} + Reinsertion",
         short_name=f"{short_name} +R",
         plot_color=plot_color,

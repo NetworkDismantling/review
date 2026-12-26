@@ -2,12 +2,14 @@
 import json
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from graph_tool import Graph
 
 from network_dismantling import registry
 from network_dismantling._sorters import dismantling_method, reinsertion_method
-from network_dismantling.common.storage.pandas.parquet import df_reader
+from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler, threshold_dismantler
+from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.dismantler import (
     check_dependencies,
@@ -77,8 +79,8 @@ class TestSyntax:
         variants = select_variants("ranking:depth=1+put_back_last:count=2:order=original,degree")
 
         assert keys(variants) == [
-            "ranking:depth=1:weight=0.5+put_back_last:count=2:order=original",
-            "ranking:depth=1:weight=0.5+put_back_last:count=2:order=degree",
+            "ranking:depth=1:weight=0.5+put_back_last:count=2:order=original:target=threshold",
+            "ranking:depth=1:weight=0.5+put_back_last:count=2:order=degree:target=threshold",
         ]
         assert all(variant.includes_reinsertion for variant in variants)
         assert keys([variants[0].dependency]) == ["ranking:depth=1:weight=0.5"]
@@ -88,6 +90,7 @@ class TestSyntax:
         ("ranking:depth", "not like parameter=value"),
         ("ranking:depth=", "not like parameter=value"),
         ("ranking:depth=x", "Wrong value for 'depth'"),
+        ("ranking+put_back_last:order=random", "'random' is not one of: degree, original"),
         ("ranking+put_back_last+put_back_last", "More than one reinsertion"),
         ("missing", "'missing' is not one of the available methods: ranking"),
         ("ranking+missing", "'missing' is not one of the available methods"),
@@ -112,15 +115,16 @@ class TestNames:
         assert find_variant("deep").key == "ranking:depth=2:weight=0.5"
         assert find_variant("deep").plot_color == "blue"
         assert keys(select_variants("deep+put_back_last:count=1:order=degree")) == [
-            "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree"
+            "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree:target=threshold"
         ]
 
     def test_default_labels(self, ranking, put_back_last):
-        named = ranking.add_variant("best", {"depth": 1, "weight": 0.5}, put_back_last, {"count": 1, "order": "degree"})
+        named = ranking.add_variant("best", {"depth": 1, "weight": 0.5}, put_back_last,
+                                    {"count": 1, "order": "degree", "target": "threshold"})
         [other] = select_variants("ranking:depth=2+put_back_last:count=1:order=degree")
 
         assert named.short_name == "Rk (depth=1, weight=0.5) +R"
-        assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=1, order=degree)"
+        assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=1, order=degree, target=threshold)"
         assert other.plot_color == "red"
 
     def test_wrong_names_are_rejected(self, ranking):
@@ -169,7 +173,8 @@ class TestDependencies:
         variants = parse_variants(["ranking:depth=2+put_back_last:count=1:order=degree"])
 
         assert keys(check_dependencies(variants)) == [
-            "ranking:depth=2:weight=0.5", "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree",
+            "ranking:depth=2:weight=0.5",
+            "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree:target=threshold",
         ]
 
     def test_cycles_are_rejected(self):
@@ -193,7 +198,8 @@ class TestDependencies:
 
 
 def test_every_variant_is_a_run(ranking, put_back_last, tmp_path):
-    ranking.add_variant("deep_r", {"depth": 2, "weight": 0.5}, put_back_last, {"count": 1, "order": "original"})
+    ranking.add_variant("deep_r", {"depth": 2, "weight": 0.5}, put_back_last,
+                        {"count": 1, "order": "original", "target": "threshold"})
     path = tmp_path / "path.gt"
     Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
     store = RunStore(tmp_path / "runs")
@@ -204,11 +210,11 @@ def test_every_variant_is_a_run(ranking, put_back_last, tmp_path):
     runs = store.read(columns=["run_id", "method", "parameters", "reinsertion", "source_run_id", "rem_num"])
     assert runs["method"].tolist() == ["ranking"] * 3
     assert [json.loads(text)["depth"] for text in runs["parameters"]] == [1, 2, 2]
-    assert runs["reinsertion"].iloc[2] == "put_back_last:count=1:order=original"
+    assert runs["reinsertion"].iloc[2] == "put_back_last:count=1:order=original:target=threshold"
     assert runs["source_run_id"].iloc[2] == runs["run_id"].iloc[1]
     assert runs["run_id"].nunique() == 3
 
-    assert df_reader(store.path, include_removals=False)["heuristic"].tolist() == [
+    assert read_run_frame(store.path)["heuristic"].tolist() == [
         "ranking:depth=1:weight=0.5", "ranking:depth=2:weight=0.5", "deep_r",
     ]
 
@@ -221,4 +227,109 @@ def test_results_of_unknown_methods_can_be_read(ranking, tmp_path):
     dismantle_network(path, select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
 
     with patch.dict(registry.dismantling_methods, clear=True):
-        assert df_reader(store.path, include_removals=False)["heuristic"].tolist() == ["ranking:depth=1:weight=0.5"]
+        assert read_run_frame(store.path)["heuristic"].tolist() == ["ranking:depth=1:weight=0.5"]
+
+
+class TestBestOfAGrid:
+    """A parameter tuned on each network, as the model of GDM: all the runs are stored, one is the result."""
+
+    # Vertices of the path 0-1-...-8, with a target LCC size of 3
+    SCORES = {"good": [2, 5], "early": [1, 3, 5], "late": [0, 1, 2, 3, 4, 5]}
+
+    @pytest.fixture
+    def tuned(self):
+        @dismantling_method(short_name="T", parameters={"model": ["late", "good"]}, best_of="model",
+                            choices={"model": ["late", "good", "early"]}, lcc_only=True)
+        @dismantler_wrapper(dismantler=lcc_threshold_dismantler)
+        def tuned(network, model, **kwargs):
+            scores = np.zeros(network.num_vertices())
+            scores[self.SCORES[model]] = np.arange(len(self.SCORES[model]), 0, -1)
+            return scores
+
+        return tuned
+
+    @pytest.fixture
+    def path(self, tmp_path):
+        path = tmp_path / "path.gt"
+        Graph([(i, i + 1) for i in range(8)], directed=False).save(str(path))
+
+        return path
+
+    def test_the_method_is_one_variant_and_all_the_candidates_are_run(self, tuned, put_back_last):
+        [best] = select_variants("tuned")
+
+        assert best.key == "tuned"
+        assert keys(parse_variants(["tuned"])) == ["tuned:model=late", "tuned:model=good"]
+        assert keys(parse_variants(["tuned:model=early"])) == ["tuned:model=early"]
+        assert keys(check_dependencies(parse_variants(["tuned+put_back_last:count=1:order=degree"]))) == [
+            f"tuned:model={model}{reinsertion}"
+            for model in ("late", "good")
+            for reinsertion in ("", "+put_back_last:count=1:order=degree:target=threshold")
+        ]
+
+    def test_only_the_candidates_can_be_run(self, tuned):
+        [best] = select_variants("tuned")
+
+        with pytest.raises(ValueError, match="run its candidates"):
+            best.run(Graph(), stop_condition=1)
+
+    def test_the_choices_are_checked(self, tuned):
+        with pytest.raises(ValueError, match="'other' is not one of: late, good, early"):
+            select_variants("tuned:model=other")
+        with pytest.raises(ValueError, match="not among its choices"):
+            dismantling_method(short_name="W", parameters={"model": ["a"]}, choices={"model": ["b"]})(
+                lambda network, model: None
+            )
+        with pytest.raises(ValueError, match="no parameter 'depth'"):
+            dismantling_method(short_name="W", parameters={"model": ["a"]}, best_of="depth")(
+                lambda network, model: None
+            )
+
+    def test_the_best_candidate_is_read_for_each_network(self, tuned, path, tmp_path):
+        tuned.add_variant("Tuned", name="The best")
+        other_path = path.with_stem("other")
+        Graph([(i, i + 1) for i in range(8)] + [(0, 2)], directed=False).save(str(other_path))
+        store = RunStore(tmp_path / "runs")
+        for network_path in (path, other_path):
+            assert dismantle_network(network_path, parse_variants(["Tuned"]), 0.3, store) == []
+
+        assert store.read()["method"].tolist() == ["tuned"] * 4
+        candidates = read_run_frame(store.path, all_candidates=True)
+        assert candidates["heuristic"].tolist() == ["tuned:model=late", "tuned:model=good"] * 2
+
+        results = read_run_frame(store.path, include_removals=True)
+        assert results["network"].tolist() == ["path", "other"]
+        assert results["heuristic"].tolist() == ["Tuned", "Tuned"]
+        assert results["r_auc"].tolist() == candidates.groupby("network", sort=False)["r_auc"].min().tolist()
+        assert [removal["id"] for removal in results["removals"].iloc[0]] == [2, 5]
+
+    def test_the_reinsertion_can_keep_the_size_that_was_reached(self, tuned, path, tmp_path):
+        targets = []
+
+        @reinsertion_method(name="Nothing", short_name="N")
+        def nothing(network, removed, stop_condition, logger):
+            targets.append(stop_condition)
+            return removed[:0]
+
+        # The target is ceil(9 * 0.4) = 4 nodes, and this model leaves 3
+        variants = parse_variants(["tuned:model=good+nothing:order=original:target=threshold,reached"])
+        assert dismantle_network(path, check_dependencies(variants), 0.4, RunStore(tmp_path / "runs")) == []
+
+        assert targets == [4, 3]
+
+
+@pytest.mark.parametrize("lcc_only, expected", [(True, [1, 4]), (False, [1, 0, 4])])
+def test_the_removal_rule_of_the_method_also_applies_after_the_reinsertion(put_back_last, lcc_only, expected):
+    """Node 0 is alone after the first removal: only the methods made that way skip it."""
+    @dismantling_method(short_name="M", lcc_only=lcc_only)
+    @dismantler_wrapper(dismantler=lcc_threshold_dismantler if lcc_only else threshold_dismantler)
+    def method(network, **kwargs):
+        pass
+
+    network = Graph([(i, i + 1) for i in range(7)], directed=False)
+    network.vertex_properties["static_id"] = network.new_vertex_property("int", vals=range(8))
+    [variant] = select_variants("method+put_back_last:count=1:order=original")
+
+    run = variant.run(network, stop_condition=3, dependency_removals=[1, 0, 4, 7], dependency_lcc_size=2)
+
+    assert [removal.node_id for removal in run["removals"]] == expected

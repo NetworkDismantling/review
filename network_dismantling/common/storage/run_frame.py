@@ -1,12 +1,13 @@
 """Read a :class:`RunStore` with the columns that the plots and the tables expect."""
 import json
 from pathlib import Path
-from typing import Union
+from typing import Iterable, List, Tuple, Union
 
 import pandas as pd
+import pyarrow.compute as pc
 
 from network_dismantling.common.storage.run_store import REMOVAL_COLUMNS, RunStore, removals_from_row
-from network_dismantling.registry import dismantling_methods, find_variant, make_variant_key
+from network_dismantling.registry import dismantling_methods, find_result, make_variant_key
 
 _FRAME_COLUMNS = [
     "network",
@@ -25,14 +26,23 @@ _FRAME_COLUMNS = [
 ]
 
 
-def _variant_name(row) -> str:
-    """Return the name of a variant if it has one, otherwise its key."""
-    key = make_variant_key(row.method, json.loads(row.parameters), row.reinsertion)
+def _variant_names(row) -> Tuple[str, str]:
+    """Return the names of the method and of the run: they differ if the method is the best of a grid.
+
+    Args:
+        row: Tuple with ``method``, ``parameters`` and ``reinsertion``.
+    """
+    parameters = json.loads(row.parameters)
+    key = make_variant_key(row.method, parameters, row.reinsertion)
     try:
-        return find_variant(key).alias or key
+        variant = find_result(row.method, parameters, row.reinsertion)
     except KeyError:
-        # The method may need a missing package, or have been renamed
-        return key
+        # The method may have been renamed, or need a missing package
+        return key, key
+
+    name = variant.alias or variant.key
+
+    return name, key if len(variant.parameters) < len(parameters) else name
 
 
 def _is_static(method_key: str) -> bool:
@@ -42,43 +52,78 @@ def _is_static(method_key: str) -> bool:
     return method is None or not method.dynamic
 
 
-def read_run_frame(path: Union[str, Path], include_removals: bool = False) -> pd.DataFrame:
-    """Read the runs of a store, one row each.
+def read_run_frame(
+        paths: Union[str, Path, Iterable[Union[str, Path]]],
+        include_removals: bool = False,
+        all_candidates: bool = False,
+) -> pd.DataFrame:
+    """Read the runs of one or more stores, one row each.
 
     Args:
-        path: Directory of the store.
+        paths: Directories of the stores.
         include_removals: Add the ``removals`` column, with a list of mappings for each run.
+        all_candidates: Keep all the runs of the methods that are the best of a grid, as GDM, named
+            with their parameters. By default, only the best one for each network is kept: the
+            lowest AUC, then the fewest removals.
 
     Raises:
-        FileNotFoundError: If there are no results in the directory.
+        FileNotFoundError: If there are no results in a directory.
     """
+    paths = [paths] if isinstance(paths, (str, Path)) else list(paths)
     columns = [name for name in _FRAME_COLUMNS if name not in {"heuristic", "removals", "static"}]
-    columns += ["run_id", "method", "parameters", "reinsertion"]
-    if include_removals:
-        columns += REMOVAL_COLUMNS
+    columns += ["run_id", "network_hash", "method", "parameters", "reinsertion", "seed"]
+
+    frames = []
+    for path in paths:
+        if not Path(path).is_dir():
+            raise FileNotFoundError(f"{path} is not a directory of results. Files of the previous versions can be "
+                                    f"imported with network_dismantling/utils/import_results.py")
+        frame = RunStore(path).read(columns=columns)
+        if frame.empty:
+            raise FileNotFoundError(f"No results found in {path}")
+        frames.append(frame)
 
     # Two processes that work at the same time may both do a run
-    df = RunStore(path).read(columns=columns).drop_duplicates("run_id", ignore_index=True)
-    if df.empty:
-        raise FileNotFoundError(f"No results found in {path}")
+    df = pd.concat(frames, ignore_index=True).drop_duplicates("run_id", ignore_index=True)
 
     # Missing values are None or NaN, according to the other rows
     df["reinsertion"] = df["reinsertion"].astype(object).where(df["reinsertion"].notna(), None)
-    df["heuristic"] = [_variant_name(row) for row in df[["method", "parameters", "reinsertion"]].itertuples()]
+
+    names = {
+        row: _variant_names(row)
+        for row in df[["method", "parameters", "reinsertion"]].drop_duplicates().itertuples(index=False, name="Run")
+    }
+    rows = df[["method", "parameters", "reinsertion"]].itertuples(index=False, name="Run")
+    method_names, run_names = zip(*(names[row] for row in rows))
+    df["heuristic"] = run_names if all_candidates else method_names
+    if not all_candidates:
+        best = df.sort_values(["r_auc", "rem_num", "parameters"], kind="stable").drop_duplicates(
+            ["network", "network_hash", "threshold", "heuristic", "seed"]
+        )
+        df = df.loc[sorted(best.index)].reset_index(drop=True)
+
     df["static"] = df["method"].map(_is_static)
     if include_removals:
-        df["removals"] = [
-            [
-                {
-                    "removal_num": removal.removal_num,
-                    "id": removal.node_id,
-                    "prediction": removal.prediction,
-                    "lcc_size": removal.lcc_size,
-                    "slcc_size": removal.slcc_size,
-                }
-                for removal in removals_from_row(row)
-            ]
-            for row in df[REMOVAL_COLUMNS].to_dict("records")
-        ]
+        df["removals"] = _read_removals(paths, df["run_id"])
 
     return df[[name for name in _FRAME_COLUMNS if name in df.columns]]
+
+
+def _read_removals(paths: Iterable[Union[str, Path]], run_ids: pd.Series) -> List[List[dict]]:
+    is_selected = pc.field("run_id").isin(run_ids.tolist())
+    rows = pd.concat([RunStore(path).read(columns=["run_id", *REMOVAL_COLUMNS], filter=is_selected) for path in paths])
+    rows = rows.drop_duplicates("run_id").set_index("run_id").loc[run_ids]
+
+    return [
+        [
+            {
+                "removal_num": removal.removal_num,
+                "id": removal.node_id,
+                "prediction": removal.prediction,
+                "lcc_size": removal.lcc_size,
+                "slcc_size": removal.slcc_size,
+            }
+            for removal in removals_from_row(row)
+        ]
+        for row in rows.to_dict("records")
+    ]

@@ -105,6 +105,6 @@ def GND(network: Graph,
 GNDR = GND.add_variant(
     "GNDR",
     reinsertion=smallest_component,
-    reinsertion_parameters={"ties": "index", "order": "degree"},
+    reinsertion_parameters={"ties": "index", "order": "degree", "target": "threshold"},
     plot_color="#ff7f0e",
 )

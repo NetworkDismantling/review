@@ -92,7 +92,10 @@ def dismantling_method(name: str | None = None,
             chosen on the command line. Arguments that are not listed are not stored.
         depends_on: A :class:`DismantlingMethod` or its key that must run first. For a reinsertion
             use :meth:`DismantlingMethod.add_variant` instead.
-        **kwargs: Extra attributes forwarded to :class:`DismantlingMethod`.
+        **kwargs: Extra attributes forwarded to :class:`DismantlingMethod`. In particular, ``best_of``
+            is the parameter to tune on each network, ``lcc_only`` tells if the nodes outside the LCC
+            are skipped, and ``choices`` are the values accepted by the parameters that are strings
+            (by default, the ones in ``parameters``).
     """
 
     @wraps(dismantling_method)

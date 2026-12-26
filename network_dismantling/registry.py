@@ -27,11 +27,15 @@ written as text on the command line and in the results::
     CollectiveInfluence                     one variant for each value of the declared grid
     GND+smallest_component:order=degree     followed by a reinsertion
     GNDR                                    name of the previous one, see `DismantlingMethod.add_variant`
+
+A parameter may only be there to be tuned on each network, as the trained model of GDM. Every value is
+run and stored, but the result of the method is the best one: ``GDM`` is then a single variant, whose
+runs are those of its `MethodVariant.candidates`, e.g. ``GDM:model=...``.
 """
 import inspect
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import product
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
@@ -41,6 +45,7 @@ from graph_tool import Graph
 
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.reinsertion import REMOVAL_ORDERS, removal_scores
+from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler, threshold_dismantler
 
 ParameterValue = Union[bool, int, float, str]
 ParameterGrid = Mapping[str, Sequence[ParameterValue]]
@@ -50,6 +55,9 @@ _RESERVED_NAMES = {
     "network", "removals", "removed", "stop_condition", "threshold", "network_name", "logger", "generator_args",
     "predictor", "dismantler", "sorting_function", "executor", "pool_size", "mp_manager",
 }
+# Target size of the LCC for a reinsertion: the one of the dismantling, or the size that the run
+# without reinsertion reached, which may be smaller
+REINSERTION_TARGETS = ("threshold", "reached")
 # Strings must not contain the separators of the keys
 _STRING_PATTERN = re.compile(r"[\w.\-]+")
 # The `+` of a number like 1e+30 is not followed by a letter
@@ -84,12 +92,15 @@ def _format_value(value: ParameterValue) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def _parse_value(text: str, declared: ParameterValue) -> ParameterValue:
-    """Convert the text to the type of a declared value."""
+def _parse_value(text: str, declared: ParameterValue, choices: Sequence[str]) -> ParameterValue:
+    """Convert the text to the type of a declared value. If it is a string, it must be one of the choices."""
     if isinstance(declared, bool):
         if text.lower() not in {"true", "false"}:
             raise ValueError(f"'{text}' is not true or false")
         return text.lower() == "true"
+    if isinstance(declared, str) and text not in choices:
+        listed = ", ".join(choices[:10]) + (f", ... ({len(choices)} values)" if len(choices) > 10 else "")
+        raise ValueError(f"'{text}' is not one of: {listed}")
 
     return type(declared)(text)
 
@@ -106,6 +117,8 @@ class _Method:
     function: Callable
     # Default values of the parameters. All their combinations are run, unless some are selected
     parameters: Dict[str, Tuple[ParameterValue, ...]]
+    # Values accepted by the parameters that are strings
+    choices: Dict[str, Tuple[str, ...]]
 
     name: str | None = None
     short_name: str | None = None
@@ -118,7 +131,14 @@ class _Method:
     license_file: Path | None = None
     citation_file: Path | None = None
 
-    def __init__(self, function: Callable, short_name: str, parameters: Optional[ParameterGrid] = None, **kwargs):
+    def __init__(
+            self,
+            function: Callable,
+            short_name: str,
+            parameters: Optional[ParameterGrid] = None,
+            choices: Optional[Mapping[str, Sequence[str]]] = None,
+            **kwargs,
+    ):
         if not isinstance(short_name, str):
             raise RuntimeError(f"Short name not defined for {function.__name__}")
 
@@ -126,6 +146,13 @@ class _Method:
         self.function = function
         self.short_name = short_name
         self.parameters = _checked_grid(function, parameters)
+        self.choices = {name: values for name, values in self.parameters.items() if isinstance(values[0], str)}
+        for name, values in (choices or {}).items():
+            if name not in self.choices:
+                raise ValueError(f"{self.key} has no parameter '{name}' whose values are strings")
+            if not set(self.choices[name]) <= set(values):
+                raise ValueError(f"{self.key}: some values of '{name}' are not among its choices")
+            self.choices[name] = tuple(values)
 
         for key, value in kwargs.items():
             setattr(self, key, value)
@@ -143,16 +170,23 @@ class ReinsertionMethod(_Method):
     The function receives ``network``, ``removed`` (vertices, in order of removal),
     ``stop_condition``, ``logger`` and its parameters, and returns the vertices to put back.
 
-    How the nodes left are then removed is a separate choice, which changes the LCC curve but not
-    the number of removals. It is the parameter ``order``, common to all the reinsertion methods:
-    see :func:`~network_dismantling.common.reinsertion.removal_scores`.
+    All the reinsertion methods have two more parameters:
+
+    - ``order``: how the nodes left are then removed. It changes the LCC curve, but not the number of
+      removals. See :func:`~network_dismantling.common.reinsertion.removal_scores`.
+    - ``target``: see :data:`REINSERTION_TARGETS`. Only the first is tried by default.
     """
 
-    def __init__(self, function: Callable, short_name: str, parameters: Optional[ParameterGrid] = None, **kwargs):
-        super().__init__(function, short_name, parameters, **kwargs)
-        if "order" in self.parameters:
-            raise ValueError(f"{self.key}: 'order' is already a parameter of every reinsertion method")
-        self.parameters["order"] = REMOVAL_ORDERS
+    def __init__(self, function: Callable, short_name: str, **kwargs):
+        super().__init__(function, short_name, **kwargs)
+        for name, values, choices in [
+            ("order", REMOVAL_ORDERS, REMOVAL_ORDERS),
+            ("target", REINSERTION_TARGETS[:1], REINSERTION_TARGETS),
+        ]:
+            if name in self.parameters:
+                raise ValueError(f"{self.key}: '{name}' is already a parameter of every reinsertion method")
+            self.parameters[name] = values
+            self.choices[name] = choices
 
     def __call__(
             self,
@@ -207,6 +241,11 @@ class DismantlingMethod(_Method):
     depends_on: str | None = None
     required_imports: List[str]
 
+    # Parameter to tune on each network: the result of the method is the run with the lowest AUC
+    best_of: str | None = None
+    # Whether the nodes outside the LCC are skipped. It also applies after a reinsertion
+    lcc_only: bool = False
+
     plot_color: str | None = None
     plot_marker: str | None = None
 
@@ -216,6 +255,8 @@ class DismantlingMethod(_Method):
 
         if isinstance(self.depends_on, DismantlingMethod):
             self.depends_on = self.depends_on.key
+        if self.best_of is not None and self.best_of not in self.parameters:
+            raise ValueError(f"{self.key} has no parameter '{self.best_of}'")
 
     def __call__(self, *args, **kwargs):
         output = self.function(*args, **kwargs)
@@ -240,7 +281,7 @@ class DismantlingMethod(_Method):
 
         Args:
             alias: Name of the variant.
-            parameters: Value of all the parameters.
+            parameters: Value of all the parameters, except ``best_of``.
             reinsertion: Reinsertion method to run on the removals of this method.
             reinsertion_parameters: Value of all the parameters of the reinsertion.
             **metadata: ``name``, ``short_name`` and ``plot_color``, if the default is not good.
@@ -260,7 +301,11 @@ class DismantlingMethod(_Method):
 
 @dataclass(frozen=True)
 class MethodVariant:
-    """A method with a value for each of its parameters, and an optional reinsertion."""
+    """A method with a value for each of its parameters, and an optional reinsertion.
+
+    Only the parameter ``best_of`` of the method can be missing. The variant then stands for the best
+    of its :attr:`candidates`, and cannot be run.
+    """
 
     method: DismantlingMethod
     parameters: Mapping[str, ParameterValue] = field(default_factory=dict)
@@ -275,7 +320,8 @@ class MethodVariant:
     def __post_init__(self):
         for method, parameters in [(self.method, self.parameters), (self.reinsertion, self.reinsertion_parameters)]:
             declared = set() if method is None else set(method.parameters)
-            if set(parameters) != declared:
+            optional = {self.method.best_of} if method is self.method else set()
+            if not declared - optional <= set(parameters) <= declared:
                 raise ValueError(f"{'The reinsertion' if method is None else method.key} needs a value for: "
                                  f"{', '.join(sorted(declared)) or 'nothing'}. Got: {dict(parameters)}")
 
@@ -314,6 +360,24 @@ class MethodVariant:
         return make_variant_key(self.method.key, self.parameters, self.reinsertion_key)
 
     @property
+    def candidates(self) -> List["MethodVariant"]:
+        """Variants to run: this one, or one for each value of the parameter ``best_of``."""
+        parameter = self.method.best_of
+        if parameter is None or parameter in self.parameters:
+            return [self]
+
+        return [
+            replace(
+                self,
+                parameters={**self.parameters, parameter: value},
+                alias=None,
+                name=f"{self.name} ({parameter}={value})",
+                short_name=f"{self.short_name} ({parameter}={value})",
+            )
+            for value in self.method.parameters[parameter]
+        ]
+
+    @property
     def includes_reinsertion(self) -> bool:
         return self.reinsertion is not None or self.method.includes_reinsertion
 
@@ -326,11 +390,13 @@ class MethodVariant:
             ValueError: If the method depends on another one, but not on a specific variant.
         """
         if self.reinsertion is not None:
-            return find_variant(make_variant_key(self.method.key, self.parameters))
+            return _named(MethodVariant(self.method, self.parameters))
         if self.method.depends_on is None:
             return None
 
-        variants = select_variants(self.method.depends_on)
+        variants = [
+            candidate for variant in select_variants(self.method.depends_on) for candidate in variant.candidates
+        ]
         if len(variants) > 1:
             raise ValueError(f"{self.method.key} depends on {self.method.depends_on}, which has {len(variants)} "
                              f"variants: choose one")
@@ -342,6 +408,7 @@ class MethodVariant:
             network: Graph,
             stop_condition: int,
             dependency_removals: Optional[Sequence[int]] = None,
+            dependency_lcc_size: Optional[int] = None,
             logger: logging.Logger = logging.getLogger("dummy"),
             **kwargs,
     ) -> Any:
@@ -351,14 +418,20 @@ class MethodVariant:
             network: The network. It may be modified.
             stop_condition: Target size of the LCC.
             dependency_removals: Static IDs of the nodes removed by the :attr:`dependency`, in order.
+            dependency_lcc_size: Size of the LCC after those removals.
             logger: Logger instance.
             **kwargs: Other arguments for the method.
 
         Returns:
             The output of the method, a mapping or a DataFrame.
+
+        Raises:
+            ValueError: If the variant has many :attr:`candidates`.
         """
+        if self.method.best_of is not None and self.method.best_of not in self.parameters:
+            raise ValueError(f"{self.key} has no value for '{self.method.best_of}': run its candidates")
         if self.reinsertion is not None:
-            return self._run_reinsertion(network, stop_condition, dependency_removals, logger)
+            return self._run_reinsertion(network, stop_condition, dependency_removals, dependency_lcc_size, logger)
 
         arguments = {**kwargs, **self.parameters}
         if self.method.depends_on is not None:
@@ -372,10 +445,14 @@ class MethodVariant:
             **arguments,
         )
 
-    def _run_reinsertion(self, network, stop_condition, removals, logger):
-        @dismantler_wrapper
+    def _run_reinsertion(self, network, stop_condition, removals, reached_lcc_size, logger):
+        parameters = dict(self.reinsertion_parameters)
+        if parameters.pop("target") == "reached":
+            stop_condition = min(stop_condition, reached_lcc_size)
+
+        @dismantler_wrapper(dismantler=lcc_threshold_dismantler if self.method.lcc_only else threshold_dismantler)
         def scores(network, **_):
-            return self.reinsertion(network, removals, stop_condition, logger=logger, **self.reinsertion_parameters)
+            return self.reinsertion(network, removals, stop_condition, logger=logger, **parameters)
 
         return scores(network=network, stop_condition=stop_condition, logger=logger)
 
@@ -412,12 +489,18 @@ def _parse_method(text: str, methods: Mapping[str, _Method]) -> Tuple[_Method, L
             raise ValueError(f"{name} has no parameter '{parameter}'. "
                              f"Its parameters are: {', '.join(method.parameters) or 'none'}")
         try:
-            selected[parameter] = [_parse_value(value, method.parameters[parameter][0]) for value in values.split(",")]
+            selected[parameter] = [
+                _parse_value(value, method.parameters[parameter][0], method.choices.get(parameter, ()))
+                for value in values.split(",")
+            ]
         except ValueError as e:
             raise ValueError(f"Wrong value for '{parameter}' in '{text}': {e}") from None
 
-    # Parameters that are not selected take all their declared values
+    # Parameters that are not selected take all their declared values, but `best_of` is left open
     grid = {**method.parameters, **selected}
+    best_of = getattr(method, "best_of", None)
+    if best_of not in selected:
+        grid.pop(best_of, None)
 
     return method, [dict(zip(grid, values)) for values in product(*grid.values())]
 
@@ -472,6 +555,22 @@ def find_variant(text: str) -> MethodVariant:
         raise KeyError(text) from e
 
     return variant
+
+
+def find_result(
+        method: str,
+        parameters: Mapping[str, ParameterValue],
+        reinsertion_key: Optional[str] = None,
+) -> MethodVariant:
+    """Return the variant to which a stored run belongs: the parameter ``best_of`` is ignored.
+
+    Raises:
+        KeyError: If the method is not registered, or its parameters have changed.
+    """
+    best_of = dismantling_methods[method].best_of
+    parameters = {name: value for name, value in parameters.items() if name != best_of}
+
+    return find_variant(make_variant_key(method, parameters, reinsertion_key))
 
 
 def all_variants() -> List[MethodVariant]:

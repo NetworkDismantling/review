@@ -9,7 +9,7 @@ from graph_tool import Graph
 from network_dismantling import DismantlingMethod, MethodVariant, dismantling_methods
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.removal import Removal
-from network_dismantling.common.storage.pandas.parquet import df_reader
+from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import METRIC_COLUMNS, REMOVAL_COLUMNS, RunStore, removals_from_row
 from network_dismantling.dismantler import dismantle_network, make_run_record
 
@@ -156,8 +156,8 @@ def test_plots_and_tables_can_read_the_results(network_path, store):
     dismantle_network(network_path, [MethodVariant(method)], threshold=0.1, output_store=store)
 
     with patch.dict(dismantling_methods, {method.key: method}):
-        [run] = df_reader(store.path, include_removals=True).to_dict("records")
-        without_removals = df_reader([store.path], include_removals=False)
+        [run] = read_run_frame(store.path, include_removals=True).to_dict("records")
+        without_removals = read_run_frame([store.path])
 
     assert (run["network"], run["heuristic"], run["static"]) == ("star", "degree", False)
     assert run["removals"] == [{"removal_num": 1, "id": 0, "prediction": 9.0, "lcc_size": 1, "slcc_size": 1}]
@@ -166,4 +166,4 @@ def test_plots_and_tables_can_read_the_results(network_path, store):
 
 def test_reading_an_empty_directory_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="No results"):
-        df_reader(tmp_path)
+        read_run_frame(tmp_path)

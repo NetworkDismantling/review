@@ -30,7 +30,7 @@ import argparse
 import logging
 from logging.handlers import QueueHandler
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -102,6 +102,8 @@ def pool_initializer(log_queue,
 def parse_variants(texts: Iterable[str]) -> List[MethodVariant]:
     """Return the variants to run, without repetitions. See :mod:`network_dismantling.registry`.
 
+    Methods that are the best of a grid are replaced by all their candidates.
+
     Raises:
         ValueError: If a method does not exist or is not available, or the text is not valid.
     """
@@ -117,7 +119,7 @@ def parse_variants(texts: Iterable[str]) -> List[MethodVariant]:
                 message += f" These modules could not be imported: " \
                            f"{'; '.join(f'{name} ({reason})' for name, reason in unavailable_modules.items())}."
             raise ValueError(message) from None
-        variants.update((variant.key, variant) for variant in selected)
+        variants.update((candidate.key, candidate) for variant in selected for candidate in variant.candidates)
 
     return list(variants.values())
 
@@ -126,22 +128,24 @@ def validate_heuristic_imports(variants: Iterable[MethodVariant],
                                logger: logging.Logger = logging.getLogger("dummy"),
                                ) -> List[MethodVariant]:
     """Discard the variants whose method needs a package that is not available."""
-    valid_variants = []
-    for variant in variants:
+    variants = list(variants)
+
+    can_run = {}
+    # Every method once: it may have hundreds of variants
+    for method in dict.fromkeys(variant.method for variant in variants):
         missing_imports = []
-        for module_name in variant.method.required_imports:
+        for module_name in method.required_imports:
             try:
                 __import__(module_name)
             except ImportError:
                 missing_imports.append(module_name)
 
         if missing_imports:
-            logger.warning(f"{variant.short_name} requires missing imports: {', '.join(missing_imports)}. "
+            logger.warning(f"{method.short_name} requires missing imports: {', '.join(missing_imports)}. "
                            f"It will be skipped.")
-        else:
-            valid_variants.append(variant)
+        can_run[method] = not missing_imports
 
-    return valid_variants
+    return [variant for variant in variants if can_run[variant.method]]
 
 
 def check_dependencies(variants: Iterable[MethodVariant],
@@ -209,16 +213,16 @@ def make_run_record(run: Union[Mapping, pd.DataFrame],
     }
 
 
-def read_removed_nodes(run_id: str, stores: Sequence[RunStore]) -> List[int]:
-    """Return the nodes removed by a stored run, in order.
+def read_removals(run_id: str, stores: Sequence[RunStore]) -> Tuple[np.ndarray, int]:
+    """Return the nodes removed by a stored run, in order, and the size of the LCC that is left.
 
     Raises:
         KeyError: If no store has the run.
     """
     for store in stores:
-        rows = store.read(columns=["removal_ids"], filter=pc.field("run_id") == run_id, skip_corrupt=True)
+        rows = store.read(columns=["removal_ids", "removal_lcc_sizes"], filter=pc.field("run_id") == run_id, skip_corrupt=True)
         if len(rows) > 0:
-            return rows["removal_ids"].iloc[0].tolist()
+            return rows["removal_ids"].iloc[0], int(rows["removal_lcc_sizes"].iloc[0][-1])
 
     raise KeyError(run_id)
 
@@ -275,17 +279,21 @@ def dismantle_network(network_path: Path,
         )
 
     failed = []
+    # Same content as `read_removals`, for the runs made here: reading many of them again is slow
+    known_removals: Dict[str, Tuple[np.ndarray, int]] = {}
     for variant in methods:
         if run_id_of(variant) in completed_run_ids:
             logger.info(f"{variant.short_name} was already run on {network_name}. Skipping.")
             continue
 
         dependency_id = None
-        dependency_removals = None
+        dependency_removals, dependency_lcc_size = None, None
         if variant.dependency is not None:
             dependency_id = run_id_of(variant.dependency)
             try:
-                dependency_removals = read_removed_nodes(dependency_id, stores)
+                dependency_removals, dependency_lcc_size = (
+                        known_removals.get(dependency_id) or read_removals(dependency_id, stores)
+                )
             except KeyError:
                 logger.error(f"{variant.short_name} needs {variant.dependency.short_name}, "
                              f"which has no run on {network_name}")
@@ -300,6 +308,7 @@ def dismantle_network(network_path: Path,
                 network=network.copy(),
                 stop_condition=stop_condition,
                 dependency_removals=dependency_removals,
+                dependency_lcc_size=dependency_lcc_size,
                 logger=logger,
                 network_name=network_name,
                 threshold=threshold,
@@ -316,9 +325,10 @@ def dismantle_network(network_path: Path,
                 parameters=dict(variant.parameters),
                 reinsertion=variant.reinsertion_key,
                 source_run_id=dependency_id,
-                provenance=collect_provenance(
-                    sorted({*DEFAULT_PROVENANCE_PACKAGES, *variant.method.required_imports})
-                ),
+                provenance={
+                    **collect_provenance(sorted({*DEFAULT_PROVENANCE_PACKAGES, *variant.method.required_imports})),
+                    "lcc_only": variant.method.lcc_only,
+                },
             )
         except Exception as e:
             logger.exception(f"Error while dismantling {network_name} with {variant.short_name}: {e}")
@@ -326,7 +336,12 @@ def dismantle_network(network_path: Path,
             continue
 
         # Outside of the block above: if the results cannot be stored, there is no point in going on
-        completed_run_ids.update(output_store.append([record]))
+        [run_id] = output_store.append([record])
+        completed_run_ids.add(run_id)
+        known_removals[run_id] = (
+            np.array([removal.node_id for removal in record["removals"]], dtype=np.int64),
+            record["removals"][-1].lcc_size,
+        )
 
         logger.info(f"{variant.short_name} on {network_name}: "
                     f"{record['rem_num']} removals, "
@@ -380,6 +395,7 @@ def main(args: argparse.Namespace,
         return {}
 
     output_store = RunStore(args.output)
+    output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
     input_stores = [RunStore(path) for path in args.input if path != args.output]
     completed_run_ids = set().union(*(store.completed_run_ids() for store in [output_store, *input_stores]))
     logger.info(f"Runs already stored: {len(completed_run_ids)}")
@@ -440,14 +456,13 @@ def main(args: argparse.Namespace,
                 )
             if failed:
                 failures[network_path.stem] = failed
+            output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
 
         # Close the pool
         executor.shutdown(
             wait=True,
             cancel_futures=False,
         )
-
-    output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
 
     return failures
 
@@ -588,7 +603,7 @@ if __name__ == "__main__":
         logger.error("None of the methods can be run.")
         raise SystemExit(1)
 
-    logger.info(f"Running: {', '.join(variant.key for variant in args.heuristics)}")
+    logger.info(f"Running {len(args.heuristics)} variants: {', '.join(variant.key for variant in args.heuristics)}")
 
     # Every method once, even if more variants are run
     for method in dict.fromkeys(

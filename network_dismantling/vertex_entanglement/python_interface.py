@@ -213,5 +213,5 @@ def vertex_entanglement(network: Graph,
 vertex_entanglement_reinsertion = vertex_entanglement.add_variant(
     "vertex_entanglement_reinsertion",
     reinsertion=smallest_component,
-    reinsertion_parameters={"ties": "index", "order": "degree"},
+    reinsertion_parameters={"ties": "index", "order": "degree", "target": "threshold"},
 )

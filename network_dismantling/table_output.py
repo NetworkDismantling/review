@@ -279,7 +279,8 @@ def reorder_heuristics(df_sum):
     with_reinsertion = []
 
     for heuristic in order:
-        dismantling_method = dismantling_methods.get(short_names_to_long[heuristic], None)
+        # Renamed labels (see replace_labels) are not in the registry
+        dismantling_method = dismantling_methods.get(short_names_to_long.get(heuristic))
 
         if dismantling_method is None:
             if "+R" in heuristic:

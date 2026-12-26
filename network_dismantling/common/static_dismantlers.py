@@ -118,16 +118,24 @@ def _dismantle(
     return removals, prediction_time, dismantle_time
 
 
-def _remove_all(network: Graph, order: np.ndarray, stop_condition: int) -> RemovalArrays:
+def component_sizes(network: Graph, order: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Return the sizes of the LCC and of the SLCC after each removal, until nothing is left.
+
+    Args:
+        network: The network.
+        order: All the vertices, in order of removal.
+    """
     # Nodes are added back from the last one: the size before a removal is the one after the
     # removal that precedes it, and nothing is left after the last
     vertices = order[::-1]
     lcc_sizes, _ = vertex_percolation(network, vertices)
     slcc_sizes, _ = vertex_percolation(network, vertices, second=True)
-    lcc_sizes, slcc_sizes = (
-        np.append(sizes[-2::-1], 0).astype(np.int64) for sizes in (lcc_sizes, slcc_sizes)
-    )
 
+    return tuple(np.append(sizes[-2::-1], 0).astype(np.int64) for sizes in (lcc_sizes, slcc_sizes))
+
+
+def _remove_all(network: Graph, order: np.ndarray, stop_condition: int) -> RemovalArrays:
+    lcc_sizes, slcc_sizes = component_sizes(network, order)
     num_removals = np.argmax(lcc_sizes <= stop_condition) + 1
 
     return order[:num_removals], lcc_sizes[:num_removals], slcc_sizes[:num_removals]

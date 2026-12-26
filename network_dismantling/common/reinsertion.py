@@ -30,7 +30,7 @@ def removal_scores(
 
     if order == "degree":
         remaining = np.sort(remaining)
-        remaining = remaining[np.argsort(-_num_neighbors(network)[remaining], kind="stable")]
+        remaining = remaining[np.argsort(-num_neighbors(network)[remaining], kind="stable")]
     elif order != "original":
         raise ValueError(f"Unknown order '{order}'. Choose one of: {', '.join(REMOVAL_ORDERS)}")
 
@@ -40,7 +40,7 @@ def removal_scores(
     return scores
 
 
-def _num_neighbors(network: Graph) -> np.ndarray:
+def num_neighbors(network: Graph) -> np.ndarray:
     """Count the distinct neighbours: self-loops and parallel edges do not matter."""
     edges = np.sort(network.get_edges(), axis=1)
     edges = np.unique(edges[edges[:, 0] != edges[:, 1]], axis=0)

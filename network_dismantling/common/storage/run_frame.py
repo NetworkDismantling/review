@@ -45,7 +45,11 @@ def _variant_names(row) -> Tuple[str, str]:
     return name, key if len(variant.parameters) < len(parameters) else name
 
 
-def _is_static(method_key: str) -> bool:
+def _is_static(method_key: str, parameters: str) -> bool:
+    if json.loads(parameters).get("dynamic"):
+        # Only in the imported runs, see `import_results.py`
+        return False
+
     # Methods that need a missing package are not registered
     method = dismantling_methods.get(method_key)
 
@@ -102,11 +106,23 @@ def read_run_frame(
         )
         df = df.loc[sorted(best.index)].reset_index(drop=True)
 
-    df["static"] = df["method"].map(_is_static)
+    df["static"] = [_is_static(*row) for row in zip(df["method"], df["parameters"])]
     if include_removals:
         df["removals"] = _read_removals(paths, df["run_id"])
 
     return df[[name for name in _FRAME_COLUMNS if name in df.columns]]
+
+
+def check_threshold(df: pd.DataFrame) -> None:
+    """Check that the runs can be compared.
+
+    Raises:
+        ValueError: If they have different thresholds: the higher ones would seem better.
+    """
+    thresholds = sorted(df["threshold"].unique())
+    if len(thresholds) > 1:
+        raise ValueError(f"The runs have different thresholds ({', '.join(map(str, thresholds))}). "
+                         f"Choose one, e.g. with the query 'threshold == {thresholds[0]}'")
 
 
 def _read_removals(paths: Iterable[Union[str, Path]], run_ids: pd.Series) -> List[List[dict]]:

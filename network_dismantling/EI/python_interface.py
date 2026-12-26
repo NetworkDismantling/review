@@ -21,6 +21,13 @@ def _explosive_immunization(
         logger: logging.Logger = logging.getLogger("dummy"),
         **kwargs
 ):
+    """Run Explosive Immunization and return the removal order as scores.
+
+    The algorithm starts with every node vaccinated (removed) and un-vaccinates them one at a time,
+    so the reversed sequence is a removal order. Up to the target size the nodes are chosen with
+    sigma 1; from there on with ``sigma``. Hence the two variants remove the same nodes, in a
+    different order.
+    """
     from subprocess import run, CalledProcessError
     from tempfile import NamedTemporaryFile
 
@@ -42,8 +49,6 @@ def _explosive_immunization(
     assert (
             static_id.a.max() == network.num_vertices() - 1
     ), "Static id must be consecutive"
-
-    unvaccinated_nodes = []
 
     with (
         NamedTemporaryFile("w+", suffix=".ei_net") as network_f,
@@ -79,14 +84,15 @@ def _explosive_immunization(
                 raise RuntimeError(f"EI binary failed on cmd '{cmd}': {e}") from e
 
         output_f.seek(0)
-        for line in output_f:
-            node = line.strip()
-            unvaccinated_nodes.append(node)
+        removal_order = np.loadtxt(output_f, dtype=int, ndmin=1)
 
-    output = np.arange(start=1, stop=network.num_vertices() + 1)
+    num_nodes = network.num_vertices()
+    if not np.array_equal(np.sort(removal_order), np.arange(num_nodes)):
+        raise RuntimeError("EI did not return every node exactly once")
 
-    for n in unvaccinated_nodes:
-        output[int(n)] = 0
+    # The first node to remove gets the highest score
+    output = np.empty(num_nodes, dtype=int)
+    output[removal_order] = np.arange(num_nodes, 0, -1)
 
     return output
 

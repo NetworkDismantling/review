@@ -50,7 +50,9 @@
 
 int read_network(char *namefile);
 
-int explosive_immunization(int threshold, int sigma, int nn, char *output_file, char *threshold_condition_file);
+int explosive_immunization(int threshold, int sigma, int init, int *order, char *threshold_condition_file);
+
+int write_removal_order(int *order, char *output_file);
 
 int make_network();
 

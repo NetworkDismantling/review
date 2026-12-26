@@ -19,6 +19,10 @@
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.
 - GDM+R and CoreGDM+R keep the order chosen by the model, as in the 2023 results. Since June 2024 the nodes were sorted by degree.
 
+## Results of Explosive Immunization
+
+- Explosive Immunization (EI) follows the removal order computed by the algorithm. Before, the nodes were removed in decreasing order of ID, and the output of the second phase (sigma 2) was not used.
+
 ## Results Directory
 
 - `dismantler.py` saves the results in a directory (`-o`, default `results/runs/`) instead of a single file. Every run is written as soon as it ends, so that an interruption never damages the results. Paths to `.csv` and `.parquet` files are rejected.

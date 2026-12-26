@@ -39,6 +39,9 @@ int main(int argc, char **argv) {
 
     char *threshold_condition_file = argv[6];
 
+    // Nodes in the order in which they are un-vaccinated
+    int *order = (int *) malloc(sizeof(int) * N);
+
     //  END EDIT
 
     eff_thr = 6;                    // effective degree cut-off
@@ -51,7 +54,7 @@ int main(int argc, char **argv) {
     /*	 COMPUTING SIGMA 1	*/
     //----------------------------------------------
     gettimeofday(&time_begin, NULL);
-    explosive_immunization(threshold, 1, 0, output_file, threshold_condition_file);
+    explosive_immunization(threshold, 1, 0, order, threshold_condition_file);
     gettimeofday(&time_end, NULL);
     double elapsed_time_sigma1 =
             (time_end.tv_sec - time_begin.tv_sec) + (time_end.tv_usec - time_begin.tv_usec) * 1.0e-6;
@@ -62,7 +65,8 @@ int main(int argc, char **argv) {
     if (sigma > 1) {
         int nn = reset_net(graph, threshold_condition_file);
         gettimeofday(&time_begin, NULL);
-        explosive_immunization(threshold, 2, nn, output_file, threshold_condition_file);
+        // Overwrites the nodes after the threshold, where sigma 2 replaces sigma 1
+        explosive_immunization(threshold, 2, nn, order, threshold_condition_file);
         gettimeofday(&time_end, NULL);
         elapsed_time_sigma2 = (time_end.tv_sec - time_begin.tv_sec) + (time_end.tv_usec - time_begin.tv_usec) * 1.0e-6;
     }
@@ -72,6 +76,9 @@ int main(int argc, char **argv) {
     //----------------------------------------------
     fprintf(stderr, "\nComputation time:\n\tscore 1: %.2g [seconds]\n\tscore 2: %.2g [seconds]\n", elapsed_time_sigma1,
             elapsed_time_sigma2);
+
+    int status = write_removal_order(order, output_file);
+    free(order);
 
 
     //----------------------------------------------
@@ -84,6 +91,20 @@ int main(int argc, char **argv) {
     free(root);
 
 //	return 1;
+    return status;
+}
+
+/* Writes the nodes in order of removal, i.e. the last un-vaccinated node first */
+int write_removal_order(int *order, char *output_file) {
+    FILE *fout = fopen(output_file, "w");
+    if (fout == NULL) {
+        fprintf(stderr, "ERROR: cannot write the removal order\n");
+        return -1;
+    }
+    for (int i = N - 1; i >= 0; i--)
+        fprintf(fout, "%d\n", order[i]);
+    fclose(fout);
+
     return 0;
 }
 
@@ -104,13 +125,11 @@ int read_network(char *namefile) {
 }
 
 /* Body of the method */
-int explosive_immunization(int threshold, int sigma, int init, char *output_file, char *threshold_condition_file) {
+int explosive_immunization(int threshold, int sigma, int init, int *order, char *threshold_condition_file) {
     int id, i, j, id_min, imax, nnodes, id_aux, flag = (sigma == 1 ? 0 : 1), largest = 0;
     int *selected = malloc(sizeof(int) * kk);
     double score, score_min, stilde, q;
     int g = newman_ziff(graph, &largest, &stilde);
-//	FILE *fout=(sigma==1 ? fopen("output_sigma1.dat","w") : fopen("output_sigma2.dat","w"));
-    FILE *fout = fopen(output_file, "w");
 
 //	fprintf(stderr,"\nStarting sigma %d, threshold=%.5g\n",sigma, threshold);
     fprintf(stderr, "\nStarting sigma %d, threshold=%d\n", sigma, threshold);
@@ -139,23 +158,17 @@ int explosive_immunization(int threshold, int sigma, int init, char *output_file
         graph[id_min].n = 1;
         g = newman_ziff_back(graph, &largest, graph + id_min, &stilde);
         for (i = 0; i < ((N - nnodes) < kk ? N - nnodes : kk); i++) graph[selected[i]].selected = false;
-        if (g <= threshold) {
-            // Print un-vaccinated node
-            fprintf(fout, "%d\n", id_min);
-//            fprintf(stderr,"REINSERTION. LARGEST %d THRESHOLD %d\n", g, threshold);
-        }
+        order[nnodes] = id_min;
         if ((g > threshold) && flag == 0) {
 //            fprintf(stderr,"EXIT. LARGEST %d THRESHOLD %d\n", g, threshold);
 
             flag = 1;
             if (print_threshold_conditions(q, threshold_condition_file) == -1) {
-                fclose(fout);
                 free(selected);
                 return -1;
             }
         }
     }
-    fclose(fout);
     free(selected);
     fprintf(stderr, "\n sigma %d finished\n", sigma);
     return 1;

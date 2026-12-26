@@ -36,6 +36,22 @@ ndbench::Node checked_node(const ndbench::Components& components, std::int64_t n
     return static_cast<ndbench::Node>(node);
 }
 
+using Dismantler = ndbench::Removals(const ndbench::Graph&, std::span<const std::int64_t>,
+                                     std::int64_t);
+
+template <Dismantler dismantler>
+nb::tuple run_dismantler(const ndbench::Graph& graph, NodeArray order,
+                         std::int64_t stop_condition) {
+    ndbench::Removals removals;
+    {
+        nb::gil_scoped_release release;
+        removals = dismantler(graph, {order.data(), order.size()}, stop_condition);
+    }
+    return nb::make_tuple(to_numpy(std::move(removals.nodes)),
+                          to_numpy(std::move(removals.lcc_sizes)),
+                          to_numpy(std::move(removals.slcc_sizes)));
+}
+
 }  // namespace
 
 NB_MODULE(_core, m) {
@@ -80,24 +96,22 @@ NB_MODULE(_core, m) {
                      "Size of the second largest component, 0 if there is none.");
 
     m.def(
-        "lcc_threshold_dismantler",
-        [](const ndbench::Graph& graph, NodeArray order, std::int64_t stop_condition) {
-            ndbench::Removals removals;
-            {
-                nb::gil_scoped_release release;
-                removals = ndbench::lcc_threshold_dismantler(graph, {order.data(), order.size()},
-                                                             stop_condition);
-            }
-            return nb::make_tuple(to_numpy(std::move(removals.nodes)),
-                                  to_numpy(std::move(removals.lcc_sizes)),
-                                  to_numpy(std::move(removals.slcc_sizes)));
-        },
+        "lcc_threshold_dismantler", &run_dismantler<ndbench::lcc_threshold_dismantler>,
         "graph"_a, "order"_a, "stop_condition"_a,
         "Remove the nodes in the given order, skipping those outside the largest component.\n\n"
         "At every step the node removed is the first in the order that belongs to a component\n"
         "of maximum size. Stop when the largest component is not larger than stop_condition.\n\n"
         "Return three arrays: the removed nodes, and the sizes of the largest and of the second\n"
         "largest component after each removal.");
+
+    m.def(
+        "two_core_threshold_dismantler", &run_dismantler<ndbench::two_core_threshold_dismantler>,
+        "graph"_a, "order"_a, "stop_condition"_a,
+        "Remove the cycles in the given order, then break the trees that are left.\n\n"
+        "While there is a 2-core, the node removed is the first in the order that belongs to the\n"
+        "largest component of the 2-core. The order must have all the nodes of the initial 2-core.\n"
+        "Then the largest tree is broken at its centroid, whatever the order.\n\n"
+        "The arguments and the arrays returned are those of lcc_threshold_dismantler.");
 
     nb::enum_<ndbench::ReinsertionCriterion>(m, "ReinsertionCriterion",
                                              "Which of the removed nodes is put back first.")

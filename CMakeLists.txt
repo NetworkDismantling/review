@@ -17,6 +17,7 @@ nanobind_add_module(_core NB_STATIC
     src/core/bindings.cpp
     src/core/components.cpp
     src/core/dismantlers.cpp
+    src/core/forest.cpp
     src/core/graph.cpp
     src/core/reinsertion.cpp
 )

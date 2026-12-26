@@ -62,6 +62,27 @@ def lcc_threshold_dismantler(
     return _dismantle(network, predictor, generator_args, stop_condition, _remove_from_lcc, logger)
 
 
+def two_core_threshold_dismantler(
+        network: Graph,
+        predictor: Callable,
+        generator_args: Dict,
+        stop_condition: int,
+        logger: logging.Logger = logging.getLogger("dummy"),
+        **kwargs,
+) -> Tuple[RemovalsList, float, float]:
+    """Remove the cycles by descending score, then break the trees that are left.
+
+    The node removed is the one with the highest score in the largest component of the 2-core. When
+    the 2-core is empty the scores no longer matter: the largest tree is broken at the node that
+    leaves the smallest components, as in Braunstein et al. (https://doi.org/10.1073/pnas.1605083113).
+    If several components are the largest, the one with the lowest vertex index is chosen.
+
+    The scores of the nodes outside the initial 2-core are never used. See
+    :func:`threshold_dismantler` for the arguments and the returned values.
+    """
+    return _dismantle(network, predictor, generator_args, stop_condition, _remove_from_two_core, logger)
+
+
 def _dismantle(
         network: Graph,
         predictor: Callable,
@@ -114,3 +135,7 @@ def _remove_all(network: Graph, order: np.ndarray, stop_condition: int) -> Remov
 
 def _remove_from_lcc(network: Graph, order: np.ndarray, stop_condition: int) -> RemovalArrays:
     return core.lcc_threshold_dismantler(core.to_core_graph(network), order, stop_condition)
+
+
+def _remove_from_two_core(network: Graph, order: np.ndarray, stop_condition: int) -> RemovalArrays:
+    return core.two_core_threshold_dismantler(core.to_core_graph(network), order, stop_condition)

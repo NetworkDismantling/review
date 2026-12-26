@@ -8,6 +8,7 @@ try:
         ReinsertionCriterion,
         greedy_reinsertion,
         lcc_threshold_dismantler,
+        two_core_threshold_dismantler,
     )
 except ImportError as e:
     raise ImportError(
@@ -22,6 +23,7 @@ __all__ = [
     "greedy_reinsertion",
     "lcc_threshold_dismantler",
     "to_core_graph",
+    "two_core_threshold_dismantler",
 ]
 
 

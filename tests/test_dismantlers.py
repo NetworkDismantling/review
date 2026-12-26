@@ -2,6 +2,7 @@
 
 The reference recomputes all the connected components after each removal, with graph-tool.
 """
+import heapq
 import logging
 
 import numpy as np
@@ -9,10 +10,19 @@ import pytest
 from graph_tool import Graph, GraphView
 from graph_tool.collection import data as gt_collection
 from graph_tool.generation import complete_graph, price_network
-from graph_tool.structure import label_components
+from graph_tool.structure import (
+    kcore_decomposition,
+    label_components,
+    label_largest_component,
+)
 
 from network_dismantling.common import dismantlers, static_dismantlers
-from network_dismantling.common.core import Components, CoreGraph, to_core_graph
+from network_dismantling.common.core import (
+    Components,
+    CoreGraph,
+    to_core_graph,
+    two_core_threshold_dismantler,
+)
 from network_dismantling.common.evaluation import evaluate_removals
 from network_dismantling.common.removal import Removal
 
@@ -118,6 +128,78 @@ def reference(network: Graph, stop_condition: int, lcc_only: bool) -> list[tuple
     return removals
 
 
+def reference_two_core(network: Graph, stop_condition: int) -> list[tuple[int, int, int]]:
+    """The dismantler of CoreGDM as it was in the review, where the cores were recomputed."""
+    scores, _ = degrees(network)
+    is_present = np.ones(network.num_vertices(), dtype=bool)
+    removals = []
+
+    def remove_best(mask: np.ndarray, scores: np.ndarray) -> bool:
+        """Remove a node of the largest component among those of the mask. Return if it is over."""
+        largest = label_largest_component(GraphView(network, vfilt=mask)).a.astype(bool)
+        node = int(np.argmax(np.where(mask & largest, scores, -1)))
+        is_present[node] = False
+
+        _, sizes = label_components(GraphView(network, vfilt=is_present))
+        lcc_size, slcc_size, *_ = sorted(sizes.tolist(), reverse=True) + [0, 0]
+        removals.append((node, lcc_size, slcc_size))
+        return lcc_size <= stop_condition
+
+    def two_core() -> np.ndarray:
+        view = GraphView(network, vfilt=is_present)
+        return is_present & (kcore_decomposition(view).a > 1)
+
+    while (mask := two_core()).any():
+        if remove_best(mask, scores):
+            return removals
+
+    ranks = np.zeros(network.num_vertices())
+    order = reference_tree_breaker(GraphView(network, vfilt=is_present), stop_condition)
+    ranks[order] = np.arange(len(order), 0, -1)
+    while is_present.any():
+        if remove_best(is_present, ranks):
+            break
+    return removals
+
+
+def reference_tree_breaker(forest: Graph, stop_condition: int) -> list[int]:
+    """The tree breaker of https://github.com/abraunst/decycler, as it was in the review."""
+    neighbors = {int(v): forest.get_all_neighbors(v).tolist() for v in forest.vertices()}
+    present = {node for node in neighbors if neighbors[node]}
+    size = {}
+
+    def measure(node: int, parent: int | None) -> int:
+        assert node not in size
+        size[node] = 1 + sum(measure(k, node) for k in neighbors[node] if k != parent)
+        return size[node]
+
+    trees = [(-measure(node, None), node) for node in sorted(present) if node not in size]
+    heapq.heapify(trees)
+
+    order = []
+    while trees:
+        tree_size, node = heapq.heappop(trees)
+        tree_size = -tree_size
+        sender = None
+        while True:
+            branches = [(size[k], k) for k in neighbors[node] if k != sender and k in present]
+            if not branches:
+                break
+            branch_size, largest = max(branches)
+            if branch_size <= tree_size / 2:
+                for k in neighbors[node]:
+                    if size[k] > 1 and k in present:
+                        heapq.heappush(trees, (-size[k], k))
+                present.remove(node)
+                order.append(node)
+                if tree_size <= stop_condition:
+                    return order
+                break
+            size[node] = 1 + sum(size[k] for k in neighbors[node] if k != largest and k in present)
+            sender, node = node, largest
+    return order
+
+
 def as_tuples(removals: list[Removal]) -> list[tuple[int, int, int]]:
     assert [r.removal_num for r in removals] == list(range(1, len(removals) + 1))
     return [(r.node_id, r.lcc_size, r.slcc_size) for r in removals]
@@ -149,6 +231,37 @@ class TestAgainstReference:
         )
 
 
+class TestTwoCore:
+    @pytest.mark.parametrize("stop_condition", [1, 2, 5, 20])
+    def test_against_reference(self, network, stop_condition):
+        removals, _, _ = static_dismantlers.two_core_threshold_dismantler(
+            network, degrees, generator_args={}, stop_condition=stop_condition,
+        )
+
+        expected = reference_two_core(network, stop_condition)
+        if Components(to_core_graph(network)).lcc_size > stop_condition:
+            assert as_tuples(removals) == expected
+        else:
+            # There is nothing to dismantle, and the only node removed does not matter
+            assert len(removals) == len(expected) == 1
+
+    def test_trees_deeper_than_the_recursion_limit(self):
+        num_nodes = 100_000
+        path = CoreGraph(num_nodes, np.stack([np.arange(num_nodes - 1), np.arange(1, num_nodes)], 1))
+
+        nodes, lcc_sizes, _ = two_core_threshold_dismantler(path, np.arange(0), num_nodes // 4)
+
+        assert nodes[0] in (num_nodes // 2 - 1, num_nodes // 2)
+        assert lcc_sizes[-1] <= num_nodes // 4
+        assert len(nodes) == 3
+
+    def test_order_without_a_node_of_the_two_core(self):
+        triangle = CoreGraph(3, np.array([[0, 1], [1, 2], [2, 0]]))
+
+        with pytest.raises(ValueError, match="missing"):
+            two_core_threshold_dismantler(triangle, np.arange(0), 1)
+
+
 def test_static_dismantlers_do_not_modify_the_network():
     network = prepare(random_network(60, 100, seed=0))
     edges = network.get_edges().tolist()
@@ -156,6 +269,7 @@ def test_static_dismantlers_do_not_modify_the_network():
     for dismantler in (
             static_dismantlers.threshold_dismantler,
             static_dismantlers.lcc_threshold_dismantler,
+            static_dismantlers.two_core_threshold_dismantler,
     ):
         dismantler(network, degrees, generator_args={}, stop_condition=1)
 

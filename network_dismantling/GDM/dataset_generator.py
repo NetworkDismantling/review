@@ -16,209 +16,112 @@
 #   You should have received a copy of the GNU General Public License
 #   along with GDM.  If not, see <http://www.gnu.org/licenses/>.
 
+"""Compute the training targets: how often each node is in the best attacks to a small network.
+
+All the combinations of nodes are tried, hence the networks can only have a few tens of nodes.
+"""
 import argparse
+import logging
+from concurrent.futures import ProcessPoolExecutor
 from decimal import Decimal
-from glob import glob
+from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
+from typing import Optional
 
-import torch.multiprocessing as multiprocessing
-from tqdm import tqdm
+import numpy as np
+from graph_tool import Graph
 
-from network_dismantling.GDM.training_data_extractor import training_data_extractor
-from network_dismantling.common.loaders import load_graph
+from network_dismantling.common.core import best_attacks, to_core_graph
+from network_dismantling.common.dataset_providers import list_files, load_single_network
 
 
-def main(args):
-    # Create the Log Queue
-    mp_manager = multiprocessing.Manager()
+def best_attack_frequencies(
+        network: Graph,
+        stop_condition: Optional[int] = None,
+        removals_num: Optional[int] = None,
+) -> np.ndarray:
+    """Return the fraction of the best attacks that contain each vertex.
 
-    def logger(msg):
-        print(msg)
+    The best attacks are the combinations of ``removals_num`` vertices that leave the smallest LCC.
+    If that number is not given, it is the lowest that brings the LCC to ``stop_condition``.
 
-    logger("Generating dataset from files in {}".format(args.directory))
+    Args:
+        network: Undirected network.
+        stop_condition: Target size of the LCC.
+        removals_num: Number of vertices to remove, instead of a target.
 
-    output_path = args.output if args.output is not None else args.directory / "dataset"
+    Raises:
+        ValueError: Unless exactly one between ``stop_condition`` and ``removals_num`` is given, or if
+            the network has more than 64 vertices.
+    """
+    if (stop_condition is None) == (removals_num is None):
+        raise ValueError("Either the target size of the LCC or the number of removals is needed")
 
-    if args.removals_num:
-        k_range = [args.removals_num]
-        threshold = 0
-        target_property_name = "k_{}".format(args.removals_num)
+    graph = to_core_graph(network)
+    sizes = range(network.num_vertices() + 1) if removals_num is None else [removals_num]
+    for size in sizes:
+        lcc_size, num_attacks, occurrences = best_attacks(graph, size)
+        if stop_condition is not None and lcc_size <= stop_condition:
+            break
+
+    return occurrences / num_attacks
+
+
+def add_target(path: Path, output: Path, threshold: Optional[Decimal], removals_num: Optional[int]) -> Path:
+    """Copy a network, with the target as a vertex property.
+
+    Args:
+        path: File of the network.
+        output: Directory of the copy.
+        threshold: Target size of the LCC, as a fraction. The property is called e.g. ``t_0.18``.
+        removals_num: Number of removals, if there is no threshold. The property is called e.g. ``k_4``.
+    """
+    network = load_single_network(path.stem, path)
+    if removals_num is None:
+        name = f"t_{threshold}"
+        values = best_attack_frequencies(
+            network, stop_condition=int((network.num_vertices() * threshold).to_integral_value("ROUND_CEILING"))
+        )
     else:
-        k_range = None
-        target_property_name = "t_{}".format(args.threshold)
-        threshold = args.threshold
+        name = f"k_{removals_num}"
+        values = best_attack_frequencies(network, removals_num=removals_num)
 
-    if not output_path.exists():
-        output_path.mkdir(parents=True)
+    network.vertex_properties[name] = network.new_vertex_property("double", vals=values)
+    output_path = output / f"{path.stem}.gt"
+    network.save(str(output_path))
 
-    if not isinstance(args.filter, list):
-        args.filter = [args.filter]
-
-    extensions = ["graphml", "gt"]
-
-    if not isinstance(extensions, (list, tuple)):
-        extensions = [extensions]
-
-    files = []
-    for extension in extensions:
-        for f in args.filter:
-            l = args.directory / (f"{f}.{extension}")
-            files += glob(str(l))
-
-    with mp_manager.Pool(processes=args.jobs, initializer=tqdm.set_lock, initargs=(mp_manager.RLock(),)) as p:
-
-        for file in files:
-            file = Path(file)
-
-            output_file = file  # output_path / (file.stem + ".graphml")
-
-            if output_file.exists():
-                net_file = str(output_file)
-
-                if args.update_features:
-                    print("Updating features of file {}".format(file.stem))
-
-                    compute_targets = False
-                else:
-                    # print("File {} already processed!".format(file.stem))
-                    print("Processing file {}".format(file.stem))
-                    compute_targets = args.targets
-
-            else:
-                print("Processing file {}".format(file.stem))
-                net_file = str(file)
-                compute_targets = args.targets
-
-            logger("Reading file")
-            g = load_graph(net_file)
-
-            # Store static ID of the nodes
-            g.vertex_properties["static_id"] = g.new_vertex_property("int", vals=g.vertex_index)
-
-            if "features" in g.vertex_properties.keys():
-                del g.vertex_properties["features"]
-
-            if "features" in g.graph_properties.keys():
-                del g.graph_properties["features"]
-
-            if target_property_name in g.vertex_properties.keys():
-                compute_targets = False
-
-                if g.vertex_properties[target_property_name].value_type() == "string":
-                    target_property = g.vertex_properties[target_property_name]
-                    new_target_property = g.new_vertex_property("float")
-
-                    for v in g.get_vertices():
-                        if len(target_property[v]) > 0:
-                            new_target_property[v] = float(target_property[v])
-
-                    g.vertex_properties[target_property_name] = new_target_property
-                    print("Target was string!")
-
-                print("Target already found in file {}. Skipping computation!".format(file.stem))
-
-            # TODO !
-
-            from network_dismantling.common.data_structures import DefaultDict
-            features_to_compute = DefaultDict(False)
-            features_to_compute["degree"] = True
-            features_to_compute["clustering_coefficient"] = True
-            features_to_compute["kcore"] = True
-            features_to_compute["chi_degree"] = True
-
-            p.apply_async(func=training_data_extractor,
-                          args=(
-                              g,
-                              threshold,
-                              str(output_file),
-                          ),
-                          kwds=dict(
-                              compute_targets=compute_targets,
-                              target_property_name=target_property_name,
-                              k_range=k_range,
-                              features=features_to_compute,
-                              logger=print
-                          ),
-                          callback=print,
-                          error_callback=print)
-
-        p.close()
-        p.join()
+    return output_path
 
 
-if __name__ == '__main__':
-    # multiprocessing.freeze_support()  # for Windows support
+def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("dummy")) -> None:
+    paths = list_files(args.location, filter=args.filter)
+    args.output.mkdir(parents=True, exist_ok=True)
 
-    parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-                                     argument_default=argparse.SUPPRESS)
-    required = parser.add_argument_group('Required arguments')
-    optional = parser.add_argument_group('Optional arguments')
-
-    parser.add_argument(
-        "-d",
-        "--directory",
-        type=Path,
-        required=True,
-        help="Location of the dataset (directory)",
+    add_target_to = partial(
+        add_target, output=args.output, threshold=args.threshold, removals_num=args.removals_num,
     )
-    parser.add_argument(
-        "-F",
-        "--filter",
-        type=str,
-        required=False,
-        default="*",
-        help="Filter input folder files by pattern provided",
-    )
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        default=None,
-        required=False,
-        help="Location of the output (directory)",
-    )
-    parser.add_argument(
-        "-j",
-        "--jobs",
-        type=int,
-        default=1,
-        required=False,
-        help="Number of parallel jobs to dispatch",
-    )
-    parser.add_argument(
-        "-t",
-        "--targets",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Compute targets",
-    )
-    parser.add_argument(
-        "-uf",
-        "--update-features",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Updates features of already existing files",
-    )
-    parser.add_argument(
-        "-k",
-        "--removals_num",
-        type=int,
-        default=None,
-        required=False,
-        help="[TARGET] Exact num of removals to perform",
-    )
+    with ProcessPoolExecutor(args.jobs, mp_context=get_context("spawn")) as executor:
+        for path in executor.map(add_target_to, paths):
+            logger.info(f"Saved {path}")
 
-    parser.add_argument(
-        "-T",
-        "--threshold",
-        type=Decimal,
-        default=Decimal("0.1"),
-        required=False,
-        help="[TARGET] Dismantling threshold",
-    )
+
+if __name__ == "__main__":
+    logging.basicConfig(format="%(asctime)s :: %(levelname)-8s :: %(message)s", level=logging.INFO)
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("-l", "--location", type=Path, required=True, help="Directory of the networks")
+    parser.add_argument("-F", "--filter", default="*", nargs="*", help="Filter on the names of the networks")
+    parser.add_argument("-o", "--output", type=Path, required=True,
+                        help="Directory where the networks are saved, with the target as a vertex property")
+    parser.add_argument("-j", "--jobs", type=int, default=1, help="Number of networks to process together")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("-t", "--threshold", type=Decimal, default=Decimal("0.18"),
+                        help="Target size of the LCC, as a fraction of the network (default: %(default)s)")
+    target.add_argument("-k", "--removals_num", type=int, help="Number of nodes to remove, instead of a threshold")
 
     args = parser.parse_args()
+    if args.output.resolve() == args.location.resolve():
+        parser.error("The output directory must not be the one of the original networks.")
 
-    main(args)
+    main(args, logger=logging.getLogger(__name__))

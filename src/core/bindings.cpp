@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "attacks.hpp"
 #include "components.hpp"
 #include "dismantlers.hpp"
 #include "graph.hpp"
@@ -55,7 +56,7 @@ nb::tuple run_dismantler(const ndbench::Graph& graph, NodeArray order,
 }  // namespace
 
 NB_MODULE(_core, m) {
-    m.doc() = "Compiled core: graph, incremental components, dismantlers and reinsertion.";
+    m.doc() = "Compiled core: graph, incremental components, dismantlers, reinsertion and brute force.";
 
     nb::class_<ndbench::Graph>(
         m, "Graph",
@@ -139,4 +140,20 @@ NB_MODULE(_core, m) {
         "Nodes that would create a component larger than max_component_size are never put back. If\n"
         "more nodes are equally good, the first in the sequence is put back. Return the nodes put\n"
         "back, in order. If there are removed nodes, at least one is left out.");
+
+    m.def(
+        "best_attacks",
+        [](const ndbench::Graph& graph, std::int64_t removals_num) {
+            ndbench::BestAttacks best;
+            {
+                nb::gil_scoped_release release;
+                best = ndbench::best_attacks(graph, removals_num);
+            }
+            return nb::make_tuple(best.lcc_size, best.num_attacks,
+                                  to_numpy(std::move(best.occurrences)));
+        },
+        "graph"_a, "removals_num"_a,
+        "Try all the combinations of removals_num nodes, in a network with 64 nodes at most.\n\n"
+        "Return the size of the smallest LCC that can be obtained, the number of combinations that\n"
+        "obtain it, and how many of these contain each node.");
 }

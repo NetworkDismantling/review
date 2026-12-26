@@ -16,18 +16,6 @@
 #   You should have received a copy of the GNU General Public License
 #   along with GDM.  If not, see <http://www.gnu.org/licenses/>.
 
-import importlib
-import pkgutil
-
 from network_dismantling.GDM.models.GAT import GAT_Model
-from network_dismantling.GDM.models.base import BaseModel
 
-# Import every model module, so that its BaseModel subclasses are listed below. A module that
-# cannot be imported is a bug and must not be hidden.
-for module_info in pkgutil.iter_modules(__path__, prefix=f"{__name__}."):
-    if not module_info.name.rsplit(".", 1)[-1].startswith("_"):
-        importlib.import_module(module_info.name)
-
-models_mapping = {cls.__name__: cls for cls in BaseModel.__subclasses__()}
-
-__all__ = ["BaseModel", "GAT_Model", "models_mapping"]
+__all__ = ["GAT_Model"]

@@ -4,7 +4,7 @@ This module defines the Removal dataclass representing a single node removal
 during the dismantling process. All size values are ABSOLUTE counts, not fractions.
 """
 from dataclasses import dataclass
-from typing import List
+from typing import Iterable, List, Mapping, Union
 
 
 @dataclass(slots=True, frozen=True)
@@ -78,3 +78,22 @@ def removals_to_tuples(removals: RemovalsList) -> List[tuple[int, int, float, in
 def removals_from_tuples(tuples: List[tuple[int, int, float, int, int]]) -> RemovalsList:
     """Convert list of tuples to list of Removal objects."""
     return [Removal.from_tuple(t) for t in tuples]
+
+
+def removal_node_ids(removals: Iterable[Union[int, Mapping, Removal]]) -> List[int]:
+    """Return the static IDs of the removed nodes, whatever the representation.
+
+    Args:
+        removals: Static IDs, :class:`Removal` objects, or mappings with an ``"id"`` key
+            (the layout stored on disk).
+    """
+    node_ids = []
+    for removal in removals:
+        if isinstance(removal, Removal):
+            node_ids.append(int(removal.node_id))
+        elif isinstance(removal, Mapping):
+            node_ids.append(int(removal["id"]))
+        else:
+            node_ids.append(int(removal))
+
+    return node_ids

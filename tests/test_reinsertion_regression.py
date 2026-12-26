@@ -213,19 +213,18 @@ class TestReinsertionRegression:
         _compare_backends(g, seeds=seeds, stop_condition=5)
 
     def test_sort_strategy_original(self):
-        """sort_strategy=0 in the subprocess binary writes nothing.
+        """sort_strategy=0 keeps the order of `removals` in both back-ends."""
+        g = _make_random_graph(50, 5, seed=99)
+        removals = _top_k_degree_seeds(g, 20)
+        np.random.default_rng(0).shuffle(removals)
 
-        This is a known bug in the legacy binary (write_output skips output
-        when SORT_STRATEGY==0).  The gt extension correctly returns nodes in
-        original order.  We only test that the gt extension does not crash.
-        """
-        g = _make_barbell(5)
-        result = reverse_greedy_reinsertion_gt(
-            g, removals=[0, 2, 5, 7], stop_condition=3,
-            sort_strategy=0, logger=logger,
-        )
-        # Just verify we get some output
-        assert np.count_nonzero(result) >= 1
+        for backend in (reverse_greedy_reinsertion_gt, subprocess_reinsertion):
+            by_degree = backend(g, removals=removals, stop_condition=5, sort_strategy=2, logger=logger)
+            result = backend(g, removals=removals, stop_condition=5, sort_strategy=0, logger=logger)
+
+            survivors = [v for v in removals if by_degree[v] > 0]
+            assert len(survivors) > 2
+            assert sorted(np.flatnonzero(result), key=lambda v: -result[v]) == survivors
 
     def test_sort_strategy_ascending(self):
         """Verify sort_strategy=1 (ascending degree) matches."""

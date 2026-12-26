@@ -18,12 +18,14 @@ from typing import Dict, List, Union
 import numpy as np
 from graph_tool import Graph
 
-logger = logging.getLogger(__name__)
+from network_dismantling.common.removal import removal_node_ids
+from network_dismantling.greedy_reinsertion.ordering import (
+    SORT_DESCENDING_DEGREE,
+    SORT_ORIGINAL,
+    restore_removal_order,
+)
 
-# Sort-strategy constants (must match the C++ enum)
-SORT_ORIGINAL = 0
-SORT_ASCENDING_DEGREE = 1
-SORT_DESCENDING_DEGREE = 2
+logger = logging.getLogger(__name__)
 
 
 def _load_extension():
@@ -63,7 +65,7 @@ def reverse_greedy_reinsertion_gt(
         removals: Static IDs of nodes to consider for reinsertion.
             Can be plain ints or dicts with an ``"id"`` key.
         stop_condition: Target LCC size at which dismantling stops.
-        sort_strategy: 0 = original, 1 = ascending degree, 2 = descending.
+        sort_strategy: 0 = order of ``removals``, 1 = ascending degree, 2 = descending.
         logger: Logger instance.
 
     Returns:
@@ -92,14 +94,8 @@ def reverse_greedy_reinsertion_gt(
 
     # Normalise removals to static_ids, then convert to vertex indices
     seed_vidxs: List[int] = []
-    for r in removals:
-        if isinstance(r, dict):
-            sid = int(r["id"])
-        elif isinstance(r, (int, np.integer)):
-            sid = int(r)
-        else:
-            sid = int(r)
-
+    removal_ids = removal_node_ids(removals)
+    for sid in removal_ids:
         vidx = sid_to_vidx.get(sid)
         if vidx is not None:
             seed_vidxs.append(vidx)
@@ -138,5 +134,9 @@ def reverse_greedy_reinsertion_gt(
         len(seed_vidxs),
         num_removals,
     )
+
+    if sort_strategy == SORT_ORIGINAL:
+        # The C++ code returns the nodes by index, not in the order of `removals`
+        return restore_removal_order(output, removal_ids)
 
     return output

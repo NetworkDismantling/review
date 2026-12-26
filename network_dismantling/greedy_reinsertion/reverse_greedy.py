@@ -22,13 +22,19 @@ import numpy as np
 from graph_tool import Graph
 
 from network_dismantling.common.logging.pipe import LogPipe
+from network_dismantling.common.removal import removal_node_ids
+from network_dismantling.greedy_reinsertion.ordering import (
+    SORT_DESCENDING_DEGREE,
+    SORT_ORIGINAL,
+    restore_removal_order,
+)
 
 logger = logging.getLogger(__name__)
 
 # Default to the canonical reinsertion binary in this directory.
 _DEFAULT_REINSERTION_DIR = Path(__file__).resolve().parent
 _DEFAULT_EXECUTABLE = "reinsertion"
-_DEFAULT_SORT_STRATEGY = 2
+_DEFAULT_SORT_STRATEGY = SORT_DESCENDING_DEGREE
 
 # Cache: original network filepath → temp-file path (edge-list)
 _network_cache: Dict[str, str] = {}
@@ -104,7 +110,7 @@ def reverse_greedy_reinsertion(
         removals: Static IDs of nodes to consider for reinsertion.
                   Can be plain ints or dicts with an ``"id"`` key.
         stop_condition: Target LCC size at which dismantling stops.
-        sort_strategy: Sort strategy for the C++ binary (default 2).
+        sort_strategy: 0 = order of ``removals``, 1 = ascending degree, 2 = descending (default).
         reinsertion_dir: Directory containing the compiled ``reinsertion``
             binary.  Defaults to ``GDM/reinsertion/``.
         executable: Name of the compiled binary.
@@ -123,16 +129,7 @@ def reverse_greedy_reinsertion(
 
     output = np.zeros(network.num_vertices(), dtype=int)
 
-    # Normalise removals to plain ints (static_ids)
-    normalised_removals: List[int] = []
-    for r in removals:
-        if isinstance(r, dict):
-            normalised_removals.append(int(r["id"]))
-        elif isinstance(r, (int, np.integer)):
-            normalised_removals.append(int(r))
-        else:
-            # Fallback: try converting to int
-            normalised_removals.append(int(r))
+    normalised_removals = removal_node_ids(removals)
 
     with (
         NamedTemporaryFile("w+", suffix=".broken") as broken_fd,
@@ -145,24 +142,32 @@ def reverse_greedy_reinsertion(
             broken_fd.write(f"{node_id}\n")
         broken_fd.flush()
 
+        # With strategy 0 the binary writes no output: get the nodes sorted, then restore the order
+        binary_sort_strategy = SORT_DESCENDING_DEGREE if sort_strategy == SORT_ORIGINAL else sort_strategy
+
         cd_cmd = f"cd {reinsertion_dir} && "
 
-        # Build if necessary.  Prefer CMake (if build/ exists); fall back to make.
-        build_dir = reinsertion_dir / "build"
-        if build_dir.is_dir():
-            build_cmd = "cd build && cmake .. && make"
-        else:
-            build_cmd = "mkdir -p build && cd build && cmake .. && make"
+        # Normally built at installation time. Configuring CMake at every call is slow, and breaks
+        # when `build/` was last configured from another environment.
+        source_file = reinsertion_dir / f"{executable}.cpp"
+        executable_file = reinsertion_dir / executable
+        is_up_to_date = (
+                executable_file.exists()
+                and executable_file.stat().st_mtime >= source_file.stat().st_mtime
+        )
+        build_cmds = [] if is_up_to_date else [
+            "mkdir -p build && cd build && cmake --fresh .. && make"
+        ]
 
         cmds = [
-            build_cmd,
+            *build_cmds,
             (
                 f"./{executable} "
                 f"--NetworkFile {network_path} "
                 f'--IDFile "{broken_path}" '
                 f'--OutFile "{out_path}" '
                 f"--TargetSize {int(stop_condition)} "
-                f"--SortStrategy {sort_strategy} "
+                f"--SortStrategy {binary_sort_strategy} "
             ),
         ]
 
@@ -202,5 +207,8 @@ def reverse_greedy_reinsertion(
                 raise RuntimeError(f"Node {node} has invalid priority {output[node]}")
 
     logger.debug(f"Reinsertion: {len(normalised_removals)} → {num_removals} removals")
+
+    if sort_strategy == SORT_ORIGINAL:
+        return restore_removal_order(output, normalised_removals)
 
     return output

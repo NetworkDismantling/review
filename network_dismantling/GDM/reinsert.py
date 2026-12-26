@@ -43,10 +43,13 @@ from network_dismantling.common.helpers import extend_filename
 from network_dismantling.common.logging.pipe import LogPipe
 from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
 from network_dismantling.common.storage.pandas.parquet import ParquetDataFrameWriter
+from network_dismantling.greedy_reinsertion.ordering import SORT_ORIGINAL
 
 folder = "network_dismantling/GDM/reinsertion/"
 cd_cmd = r"cd {} && ".format(folder)
-reinsertion_strategy = 2
+# GDM and CoreGDM keep the order chosen by the model, as in the published results. Sorting the
+# surviving nodes by degree gives a different LCC curve.
+reinsertion_strategy = SORT_ORIGINAL
 reinsertion_executable = "reinsertion"
 
 # Define run columns to match the runs
@@ -104,6 +107,7 @@ def reinsert(
         network=network,
         removals=removals,
         stop_condition=stop_condition,
+        sort_strategy=reinsertion_strategy,
         logger=logger,
     )
 

@@ -8,11 +8,12 @@ always among the last candidates, and a variable that was read before being set 
 current time. The random numbers are those of ``std::mt19937``, and no longer of the C library, that gives
 different ones on each system. The highest one is skipped: with it, the program reads out of its arrays.
 
-The switch from sigma 1 to sigma 2 is also an argument. The authors make it when the LCC is larger than the
-square root of the number of nodes.
+The size of the LCC at which sigma 2 replaces sigma 1 is also an argument. Here it is always the square root of
+the number of nodes, as in the program of the authors.
 """
 import logging
 import sys
+from math import isqrt
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -30,7 +31,6 @@ _FOLDER = Path(__file__).resolve().parent
 
 @dismantler_wrapper
 def explosive_immunization(network: Graph,
-                           stop_condition: int,
                            sigma: int,
                            candidates: int,
                            seed: int,
@@ -60,7 +60,7 @@ def explosive_immunization(network: Graph,
         run(
             [
                 _FOLDER / "exploimmun",
-                str(candidates), network_file, removals_file, str(stop_condition), str(sigma),
+                str(candidates), network_file, removals_file, str(isqrt(network.num_vertices())), str(sigma),
                 Path(folder, "threshold_conditions"), str(seed),
             ],
             stdout=output, stderr=output, check=True, timeout=timeout,

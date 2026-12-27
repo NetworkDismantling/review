@@ -1,3 +1,5 @@
+from math import isqrt
+
 import numpy as np
 from graph_tool import Graph
 
@@ -32,29 +34,28 @@ DEFAULT_SEED = 5489
     ],
 )
 @dismantler_wrapper
-def ExplosiveImmunization(network: Graph, sigma: int, candidates: int, seed: int, stop_condition: int,
-                          **kwargs) -> np.ndarray:
+def ExplosiveImmunization(network: Graph, sigma: int, candidates: int, seed: int, **kwargs) -> np.ndarray:
     """Explosive Immunization.
 
     The algorithm is in ``native/explosive_immunization.cpp``. It gives the same removals as the original
     code, in ``original/``.
 
     All the nodes start as removed, and are put back one at a time: the opposite is the order of removal.
-    Up to the target size of the LCC they are chosen with sigma 1, and from there on with ``sigma``. Hence
-    the two values remove the same nodes, in a different order.
+    They are chosen with sigma 1 until the LCC has more than sqrt(N) nodes, the percolation threshold that
+    the authors assume, and with ``sigma`` from there on. The target size of the LCC does not matter.
 
     Args:
         network: The network.
         sigma: Score of the nodes, 1 or 2.
         candidates: How many random nodes are compared, each time that one is put back.
         seed: Seed of the choice of the candidates.
-        stop_condition: Target size of the LCC.
 
     Returns:
         The scores of the vertices: the highest is removed first.
     """
     removed = explosive_immunization(
-        to_core_graph(network), switch_size=stop_condition, sigma=sigma, candidates=candidates, seed=seed,
+        to_core_graph(network), switch_size=isqrt(network.num_vertices()), sigma=sigma, candidates=candidates,
+        seed=seed,
     )
 
     return removal_scores(network, removed, reinserted=[], order="original")

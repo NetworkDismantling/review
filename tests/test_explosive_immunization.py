@@ -1,6 +1,7 @@
 """Explosive Immunization, compared with the output of the original C code (exploimmun.c)."""
 import hashlib
 import logging
+from math import isqrt
 
 import numpy as np
 import pytest
@@ -40,9 +41,9 @@ def make_large_network() -> CoreGraph:
     ]))
 
 
-def dismantle(network: Graph, **parameters) -> list[int]:
-    run = ExplosiveImmunization(network=network.copy(), stop_condition=STOP_CONDITION,
-                                generator_args={"stop_condition": STOP_CONDITION, **parameters},
+def dismantle(network: Graph, stop_condition: int = STOP_CONDITION, **parameters) -> list[int]:
+    run = ExplosiveImmunization(network=network.copy(), stop_condition=stop_condition,
+                                generator_args={"stop_condition": stop_condition, **parameters},
                                 logger=logging.getLogger(__name__))
 
     return removal_node_ids(run["removals"])
@@ -86,11 +87,13 @@ def test_same_order_in_a_large_network(sigma, switch_size, digest):
     assert hashlib.sha256(order.astype("<i8").tobytes()).hexdigest() == digest
 
 
-def test_both_scores_remove_the_same_nodes_in_a_different_order(network):
-    first, second = (dismantle(network, sigma=sigma, candidates=10, seed=DEFAULT_SEED) for sigma in (1, 2))
+def test_the_second_score_starts_at_the_square_root_of_the_number_of_nodes(network):
+    order = explosive_immunization(to_core_graph(network), isqrt(NUM_NODES), sigma=2, candidates=10, seed=DEFAULT_SEED)
 
-    assert set(first) == set(second)
-    assert first != second
+    # The nodes outside the LCC are also removed: the run is the beginning of the order, whatever the target
+    for stop_condition in (STOP_CONDITION, 2 * STOP_CONDITION):
+        removed = dismantle(network, stop_condition, sigma=2, candidates=10, seed=DEFAULT_SEED)
+        assert removed == order[:len(removed)].tolist()
 
 
 def test_the_target_is_reached_by_the_last_removal(network):

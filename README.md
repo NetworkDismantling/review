@@ -388,15 +388,17 @@ separate result. Values are chosen after the name of the algorithm, and a reinse
 ... -H GND+smallest_lcc:ties=last_removed:order=original
 ```
 
-All the reinsertions have two parameters:
+All the reinsertions have three parameters:
 
 - `ties`: which node is put back if more are equally good. The one with the lowest index (`index`) or the last one that
   was removed (`last_removed`).
 - `order`: how the nodes left are removed. By descending degree (`degree`) or in the order of the algorithm
   (`original`). It changes the AUC, but not the number of removals.
+- `target`: the size that the LCC can reach again. The one set by the threshold (`threshold`, the default) or the one that
+  the algorithm reached (`reached`), as in the papers of GDM and CoreGDM.
 
-GDM and CoreGDM add a third one, `target`: the size that the LCC can reach again, i.e. the one set by the threshold
-(`threshold`) or, as in their papers, the one that the algorithm reached (`reached`).
+The name of an algorithm means the whole method, as its authors made it. In CoreGDM the reinsertion is part of it: use
+`CoreGDM+none` to leave it out, and e.g. `CoreGDM+fewest_components` to try another one.
 
 The most common combinations have a name, e.g. `CollectiveInfluenceL2` for `CollectiveInfluence:l=2` and `GNDR` for
 `GND+smallest_component:order=degree:ties=index`.
@@ -434,6 +436,25 @@ from network_dismantling._sorters import dismantling_method
 def my_algorithm(network, depth, stop_condition, **kwargs):
     ...
 ```
+
+If a reinsertion is part of the algorithm, declare it with `reinsertion`. If some combinations are often used, give them a
+name, that also works on the command line, with `variants`:
+
+```python
+from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
+from network_dismantling.registry import Variant
+
+@dismantling_method(
+    name="My Algorithm",
+    short_name="MA",
+    parameters={"depth": [1, 2, 3]},
+    reinsertion=smallest_component.variant(ties="index", order="degree", target="threshold"),
+    variants=[Variant("MyAlgorithmFast", parameters={"depth": 1}, short_name="MA fast")],
+)
+```
+
+The other arguments are described in the class `DismantlingMethod` (_registry.py_), which can also be used without the
+decorator.
 
 A reinsertion algorithm goes in a _reinsertion_interface.py_ file, with the `@reinsertion_method` decorator. It receives
 the removed nodes and returns those to put back. It can then be combined with every algorithm.

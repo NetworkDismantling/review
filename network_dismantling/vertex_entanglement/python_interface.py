@@ -7,6 +7,7 @@ from graph_tool import Graph
 from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
 from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
+from network_dismantling.registry import Variant
 from network_dismantling.vertex_entanglement.VE import new_generate_beta
 
 method_info = {
@@ -177,7 +178,12 @@ def VertexEnt(G: Graph, belta=None,
     name=r"Vertex Entanglement",
     short_name=r"$\mathrm{VE}$",
 
-    includes_reinsertion=False,
+    variants=[
+        Variant(
+            "vertex_entanglement_reinsertion",
+            reinsertion=smallest_component.variant(ties="index", order="degree", target="threshold"),
+        ),
+    ],
     plot_color="#34eb46",
 
     **method_info,
@@ -208,10 +214,3 @@ def vertex_entanglement(network: Graph,
     # VE_cent = VE_cent[[int(reverse_mapping[i]) for i in G.nodes]]
 
     return VE_cent
-
-
-vertex_entanglement_reinsertion = vertex_entanglement.add_variant(
-    "vertex_entanglement_reinsertion",
-    reinsertion=smallest_component,
-    reinsertion_parameters={"ties": "index", "order": "degree", "target": "threshold"},
-)

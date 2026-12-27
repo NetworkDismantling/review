@@ -17,7 +17,15 @@ from network_dismantling.dismantler import (
     parse_variants,
     validate_heuristic_imports,
 )
-from network_dismantling.registry import all_variants, dismantler_wrapper, find_variant, select_variants
+from network_dismantling.registry import (
+    DismantlingMethod,
+    Variant,
+    all_variants,
+    dismantler_wrapper,
+    find_variant,
+    register_dismantling_method,
+    select_variants,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -31,17 +39,21 @@ def empty_registry():
         patcher.stop()
 
 
-@pytest.fixture
-def ranking():
-    """A method with two parameters. It removes the nodes by index."""
+def declare_ranking(**kwargs):
+    """Register a method with two parameters. It removes the nodes by index."""
 
     @dismantling_method(name="Ranking", short_name="Rk", plot_color="red",
-                        parameters={"depth": [1, 2], "weight": [0.5]})
+                        parameters={"depth": [1, 2], "weight": [0.5]}, **kwargs)
     @dismantler_wrapper
     def ranking(network, depth, weight, **kwargs):
         return network.vertex_index.copy("double").a[::-1] + 1
 
     return ranking
+
+
+@pytest.fixture
+def ranking():
+    return declare_ranking()
 
 
 @pytest.fixture
@@ -99,8 +111,8 @@ class TestSyntax:
         with pytest.raises(ValueError, match=message):
             parse_variants([text])
 
-    def test_repeated_variants_are_run_once(self, ranking):
-        ranking.add_variant("deep", parameters={"depth": 2, "weight": 0.5})
+    def test_repeated_variants_are_run_once(self):
+        declare_ranking(variants=[Variant("deep", {"depth": 2, "weight": 0.5})])
 
         assert keys(parse_variants(["deep", "ranking", "all"])) == [
             "ranking:depth=2:weight=0.5", "ranking:depth=1:weight=0.5",
@@ -108,8 +120,10 @@ class TestSyntax:
 
 
 class TestNames:
-    def test_a_name_does_not_change_the_identity(self, ranking, put_back_last):
-        ranking.add_variant("deep", parameters={"depth": 2, "weight": 0.5}, short_name="Deep", plot_color="blue")
+    def test_a_name_does_not_change_the_identity(self, put_back_last):
+        declare_ranking(variants=[
+            Variant("deep", {"depth": 2, "weight": 0.5}, short_name="Deep", plot_color="blue"),
+        ])
 
         assert find_variant("deep") is find_variant("ranking:depth=2")
         assert find_variant("deep").key == "ranking:depth=2:weight=0.5"
@@ -118,22 +132,133 @@ class TestNames:
             "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree:target=threshold"
         ]
 
-    def test_default_labels(self, ranking, put_back_last):
-        named = ranking.add_variant("best", {"depth": 1, "weight": 0.5}, put_back_last,
-                                    {"count": 1, "order": "degree", "target": "threshold"})
+    def test_default_labels(self, put_back_last):
+        reinsertion = put_back_last.variant(count=1, order="degree", target="threshold")
+        [named] = declare_ranking(variants=[Variant("best", {"depth": 1, "weight": 0.5}, reinsertion)]).variants
         [other] = select_variants("ranking:depth=2+put_back_last:count=1:order=degree")
 
         assert named.short_name == "Rk (depth=1, weight=0.5) +R"
         assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=1, order=degree, target=threshold)"
         assert other.plot_color == "red"
 
-    def test_wrong_names_are_rejected(self, ranking):
-        ranking.add_variant("deep", {"depth": 2, "weight": 0.5})
-
-        with pytest.raises(ValueError, match="already used"):
-            ranking.add_variant("deep", {"depth": 1, "weight": 0.5})
+    def test_wrong_names_are_rejected(self, put_back_last):
+        deep = Variant("deep", {"depth": 2, "weight": 0.5})
         with pytest.raises(ValueError, match="needs a value for: depth, weight"):
-            ranking.add_variant("other", {"depth": 1})
+            declare_ranking(variants=[Variant("other", {"depth": 1})])
+        with pytest.raises(ValueError, match="needs a value for: count, order, target"):
+            put_back_last.variant(count=1)
+        with pytest.raises(ValueError, match="ranking is already used"):
+            declare_ranking(variants=[Variant("ranking", {"depth": 1, "weight": 0.5})])
+        with pytest.raises(ValueError, match="deep is already used"):
+            declare_ranking(variants=[deep, deep])
+        # Nothing is left of the wrong declarations
+        assert registry.dismantling_methods == {} and registry.named_variants == {}
+
+        declare_ranking(variants=[deep])
+        with pytest.raises(ValueError, match="deep is already used"):
+            declare_ranking(key="other", variants=[deep])
+        with pytest.raises(ValueError, match="deep is already used"):
+            declare_ranking(key="deep")
+
+    def test_a_method_can_be_declared_again(self, caplog):
+        declare_ranking(variants=[Variant("deep", {"depth": 2, "weight": 0.5})])
+        again = declare_ranking(variants=[Variant("low", {"depth": 1, "weight": 0.5})])
+
+        assert "replaces the method with the same name" in caplog.text
+        assert registry.dismantling_methods == {"ranking": again}
+        assert list(registry.named_variants) == ["low"]
+
+    def test_unknown_arguments_are_rejected(self):
+        with pytest.raises(TypeError, match="unknown argument 'plot_colour'"):
+            declare_ranking(plot_colour="red")
+
+    def test_methods_can_be_registered_without_the_decorator(self, ranking):
+        method = DismantlingMethod(ranking.function, short_name="A", key="another", parameters={"depth": [3]})
+        register_dismantling_method(method)
+
+        assert keys(select_variants("another")) == ["another:depth=3"]
+        assert method.license_file == ranking.license_file
+
+
+class TestReinsertionThatIsPartOfTheMethod:
+    KEY = "+put_back_last:count=1:order=original:target=threshold"
+
+    @pytest.fixture
+    def complete(self, put_back_last):
+        return declare_ranking(
+            reinsertion=put_back_last.variant(count=1, order="original", target="threshold"),
+            variants=[
+                Variant("deep", {"depth": 2, "weight": 0.5}),
+                Variant("raw", {"depth": 2, "weight": 0.5}, reinsertion=None),
+            ],
+        )
+
+    def test_the_name_alone_is_the_whole_method(self, complete):
+        shallow, deep = select_variants("ranking")
+
+        assert shallow.key == f"ranking:depth=1:weight=0.5{self.KEY}"
+        assert shallow.short_key == "ranking:depth=1:weight=0.5"
+        assert (shallow.name, shallow.short_name) == ("Ranking (depth=1, weight=0.5)", "Rk (depth=1, weight=0.5)")
+        assert shallow.includes_reinsertion
+        assert deep is find_variant("deep")
+
+    def test_the_reinsertion_can_be_left_out(self, complete):
+        shallow, deep = select_variants("ranking+none")
+
+        assert shallow.key == shallow.short_key == "ranking:depth=1:weight=0.5+none"
+        assert shallow.name == "Ranking (depth=1, weight=0.5) without reinsertion"
+        assert shallow.short_name == "Rk (depth=1, weight=0.5) -R"
+        assert not shallow.includes_reinsertion
+        assert find_variant("ranking:depth=1").dependency == shallow
+        assert deep is find_variant("deep+none") is find_variant("raw")
+
+    def test_the_reinsertion_can_be_replaced(self, complete):
+        [other] = select_variants("deep+put_back_last:count=2:order=degree")
+
+        assert other.key == "ranking:depth=2:weight=0.5+put_back_last:count=2:order=degree:target=threshold"
+        assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=2, order=degree, target=threshold)"
+
+    def test_none_is_also_accepted_by_the_other_methods(self, ranking):
+        assert select_variants("ranking+none") == select_variants("ranking")
+        assert keys(select_variants("ranking:depth=1+none")) == ["ranking:depth=1:weight=0.5"]
+
+    def test_none_is_not_the_name_of_a_reinsertion(self):
+        with pytest.raises(ValueError, match="cannot be the name"):
+            @reinsertion_method(short_name="N")
+            def none(network, removed, stop_condition, logger):
+                pass
+
+    def test_the_results_tell_whether_there_is_the_reinsertion(self, complete, tmp_path):
+        path = tmp_path / "path.gt"
+        Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
+        store = RunStore(tmp_path / "runs")
+        variants = check_dependencies(parse_variants(["ranking:depth=1", "deep"]))
+        assert dismantle_network(path, variants, threshold=0.3, output_store=store) == []
+
+        assert read_run_frame(store.path)["heuristic"].tolist() == [
+            "ranking:depth=1:weight=0.5+none", "ranking:depth=1:weight=0.5", "raw", "deep",
+        ]
+        # E.g. a package is missing: the run without the reinsertion must not look like the whole method
+        with patch.dict(registry.dismantling_methods, clear=True), patch.dict(registry.named_variants, clear=True):
+            assert read_run_frame(store.path)["heuristic"].tolist() == [
+                f"ranking:depth={depth}:weight=0.5{reinsertion}"
+                for depth in (1, 2) for reinsertion in ("+none", self.KEY)
+            ]
+
+    def test_runs_without_reinsertion_are_not_repeated_if_it_becomes_part_of_the_method(self, put_back_last, tmp_path):
+        path = tmp_path / "path.gt"
+        Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
+        store = RunStore(tmp_path / "runs")
+        declare_ranking()
+        dismantle_network(path, select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
+        declare_ranking(reinsertion=put_back_last.variant(count=1, order="original", target="threshold"))
+
+        variants = check_dependencies(parse_variants(["ranking:depth=1"]))
+        assert dismantle_network(path, variants, 0.3, store, completed_run_ids=set(store.read()["run_id"])) == []
+
+        assert read_run_frame(store.path)["heuristic"].tolist() == [
+            "ranking:depth=1:weight=0.5+none", "ranking:depth=1:weight=0.5",
+        ]
 
 
 @pytest.mark.parametrize("parameters, message", [
@@ -197,9 +322,9 @@ class TestDependencies:
         assert keys(validate_heuristic_imports(parse_variants(["a", "b"]))) == ["a"]
 
 
-def test_every_variant_is_a_run(ranking, put_back_last, tmp_path):
-    ranking.add_variant("deep_r", {"depth": 2, "weight": 0.5}, put_back_last,
-                        {"count": 1, "order": "original", "target": "threshold"})
+def test_every_variant_is_a_run(put_back_last, tmp_path):
+    reinsertion = put_back_last.variant(count=1, order="original", target="threshold")
+    declare_ranking(variants=[Variant("deep_r", {"depth": 2, "weight": 0.5}, reinsertion)])
     path = tmp_path / "path.gt"
     Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
     store = RunStore(tmp_path / "runs")
@@ -239,7 +364,8 @@ class TestBestOfAGrid:
     @pytest.fixture
     def tuned(self):
         @dismantling_method(short_name="T", parameters={"model": ["late", "good"]}, best_of="model",
-                            choices={"model": ["late", "good", "early"]}, lcc_only=True)
+                            choices={"model": ["late", "good", "early"]}, lcc_only=True,
+                            variants=[Variant("Tuned", name="The best")])
         @dismantler_wrapper(dismantler=lcc_threshold_dismantler)
         def tuned(network, model, **kwargs):
             scores = np.zeros(network.num_vertices())
@@ -258,7 +384,7 @@ class TestBestOfAGrid:
     def test_the_method_is_one_variant_and_all_the_candidates_are_run(self, tuned, put_back_last):
         [best] = select_variants("tuned")
 
-        assert best.key == "tuned"
+        assert (best.key, best.alias) == ("tuned", "Tuned")
         assert keys(parse_variants(["tuned"])) == ["tuned:model=late", "tuned:model=good"]
         assert keys(parse_variants(["tuned:model=early"])) == ["tuned:model=early"]
         assert keys(check_dependencies(parse_variants(["tuned+put_back_last:count=1:order=degree"]))) == [
@@ -286,7 +412,6 @@ class TestBestOfAGrid:
             )
 
     def test_the_best_candidate_is_read_for_each_network(self, tuned, path, tmp_path):
-        tuned.add_variant("Tuned", name="The best")
         other_path = path.with_stem("other")
         Graph([(i, i + 1) for i in range(8)] + [(0, 2)], directed=False).save(str(other_path))
         store = RunStore(tmp_path / "runs")

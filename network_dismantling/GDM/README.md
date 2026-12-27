@@ -96,7 +96,8 @@ pixi run -e gdl install-local
 
 ## Dismantling
 
-GDM runs like any other algorithm. Add `GDMR` for the version with the reinsertion, and `CoreGDM` for CoreGDM:
+GDM runs like any other algorithm. Add `GDMR` for the version with the reinsertion, and `CoreGDM` for CoreGDM, which
+always includes it (`CoreGDM+none` leaves it out):
 
 ```bash
 pixi run -e gdl python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GDM GDMR

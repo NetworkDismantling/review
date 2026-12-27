@@ -31,6 +31,7 @@
 
 - Methods declare their parameters in the decorator, e.g. `parameters={"l": [1, 2, 3]}`. Every combination is a separate run. Values can be chosen on the command line, e.g. `-H CollectiveInfluence:l=2,4`.
 - Any method can be followed by any reinsertion, e.g. `-H GND+smallest_lcc`. The previous names (`CollectiveInfluenceL2`, `GNDR`, `network_entanglement_small`, ...) still work, and identify the same runs.
+- The name of a method means the whole algorithm, as its authors made it. If the reinsertion is part of it, as in CoreGDM, `CoreGDM+none` leaves it out. The names of the variants are declared with the method.
 - The reinsertion was rewritten in C++, with three criteria: `smallest_component` (Braunstein et al., the one used so far), `fewest_components` (Morone et al.) and `smallest_lcc` (Mugisha and Zhou). It replaces five copies of the previous code.
 - The nodes put back are the same as before. In the +R methods that sort by degree (GND, Network Entanglement, Vertex Entanglement), nodes with the same degree are now sorted by index, while their order used to be arbitrary: the number of removals does not change, the AUC may slightly change. The degree counts the distinct neighbors.
 - An unknown method, parameter or value is reported before anything is run.

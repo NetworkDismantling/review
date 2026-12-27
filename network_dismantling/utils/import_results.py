@@ -44,13 +44,13 @@ from graph_tool import Graph
 
 from network_dismantling.common.dataset_providers import list_files, load_single_network
 from network_dismantling.common.evaluation import evaluate_removals
-from network_dismantling.common.reinsertion import num_neighbors
+from network_dismantling.common.reinsertion import NO_REINSERTION, num_neighbors
 from network_dismantling.common.removal import Removal
 from network_dismantling.common.static_dismantlers import component_sizes
 from network_dismantling.common.storage.run_identity import make_run_id, network_hash
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.GDM.model_files import ModelConfig
-from network_dismantling.registry import dismantling_methods, find_variant, format_key
+from network_dismantling.registry import MethodVariant, dismantling_methods, find_variant, format_key
 
 # Names that are not in the registry
 LEGACY_NAMES = {f"collective_influence_ell{level}": f"CollectiveInfluenceL{level}" for level in (1, 2, 3)}
@@ -140,7 +140,7 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
         # Files of GDM and CoreGDM: the method is only in the name of the file
         is_reinserted = "_reinserted" in path.name
         if "_CORE" in path.name:
-            name = "CoreGDM" if is_reinserted else "CoreGDM_no_reinsertion"
+            name = "CoreGDM" if is_reinserted else f"CoreGDM+{NO_REINSERTION}"
         else:
             name = "GDMR" if is_reinserted else "GDM"
         try:
@@ -166,10 +166,10 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
         return variant.method.key, parameters, None
 
     reinsertion_parameters = {
-        key: value for key, value in variant.reinsertion_parameters.items() if key != "order"
+        key: value for key, value in variant.reinsertion.parameters.items() if key != "order"
     }
 
-    return variant.method.key, parameters, (variant.reinsertion.key, reinsertion_parameters)
+    return variant.method.key, parameters, (variant.reinsertion.method.key, reinsertion_parameters)
 
 
 def _optional_time(value: Any) -> Optional[float]:
@@ -420,7 +420,9 @@ class Importer:
         def run_id_of(reinsertion_key: Optional[str]) -> str:
             return make_run_id(network.hash, run.method, run.threshold, run.parameters, reinsertion_key)
 
-        reinsertion_key, source_id = None, None
+        # The key of the run without a reinsertion
+        reinsertion_key = MethodVariant(dismantling_methods[run.method], run.parameters).reinsertion_key
+        source_id = None
         if run.reinsertion is not None:
             source = None
             if run.parameters.get("model") != UNKNOWN_MODEL:

@@ -9,6 +9,7 @@ from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
 from network_dismantling.common.logging.pipe import LogPipe
 from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
+from network_dismantling.registry import Variant
 
 folder = "network_dismantling/GND/"
 cd_cmd = f"cd {folder} && "
@@ -25,7 +26,14 @@ method_info = {
     # display_name="GND",
     short_name="GND",
     plot_color="#ffbb78",
-    includes_reinsertion=False,
+    variants=[
+        Variant(
+            "GNDR",
+            # The authors remove the nodes left after the reinsertion by descending degree
+            reinsertion=smallest_component.variant(ties="index", order="degree", target="threshold"),
+            plot_color="#ff7f0e",
+        ),
+    ],
     **method_info,
 )
 @dismantler_wrapper
@@ -99,12 +107,3 @@ def GND(network: Graph,
         output[int(n) - 1] = p
 
     return output
-
-
-# The authors remove the nodes left after the reinsertion by descending degree
-GNDR = GND.add_variant(
-    "GNDR",
-    reinsertion=smallest_component,
-    reinsertion_parameters={"ties": "index", "order": "degree", "target": "threshold"},
-    plot_color="#ff7f0e",
-)

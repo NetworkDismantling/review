@@ -40,7 +40,7 @@ def _variant_names(row) -> Tuple[str, str]:
         # The method may have been renamed, or need a missing package
         return key, key
 
-    name = variant.alias or variant.key
+    name = variant.short_key
 
     return name, key if len(variant.parameters) < len(parameters) else name
 

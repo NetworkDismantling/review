@@ -15,6 +15,8 @@ from typing import Any, Mapping, Optional, Sequence
 import numpy as np
 from graph_tool import Graph
 
+from network_dismantling.common.reinsertion import NO_REINSERTION
+
 DEFAULT_PROVENANCE_PACKAGES = ("numpy", "scipy", "graph_tool")
 
 
@@ -74,7 +76,8 @@ def make_run_id(
         threshold: Target LCC size, as a fraction of the network size.
         parameters: Parameters of the method. Any JSON-compatible value.
         reinsertion: Key of the reinsertion with its parameters, if any. See
-            :attr:`network_dismantling.registry.MethodVariant.reinsertion_key`.
+            :attr:`network_dismantling.registry.MethodVariant.reinsertion_key`. The ID of a run
+            without it does not depend on whether the reinsertion is part of the method.
         seed: Random seed, if the method depends on it.
     """
     identity = canonical_json({
@@ -82,7 +85,7 @@ def make_run_id(
         "method": method,
         "threshold": float(threshold),
         "parameters": canonical_json(parameters),
-        "reinsertion": reinsertion,
+        "reinsertion": None if reinsertion == NO_REINSERTION else reinsertion,
         "seed": seed,
     })
 

@@ -5,6 +5,8 @@ import numpy as np
 from graph_tool import Graph
 
 REMOVAL_ORDERS = ("degree", "original")
+# Written instead of the name of a reinsertion method, to leave out the one that is part of a method
+NO_REINSERTION = "none"
 
 
 def removal_scores(

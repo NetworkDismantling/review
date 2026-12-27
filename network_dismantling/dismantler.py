@@ -609,7 +609,7 @@ if __name__ == "__main__":
     for method in dict.fromkeys(
             method
             for variant in args.heuristics
-            for method in (variant.method, variant.reinsertion)
+            for method in (variant.method, variant.reinsertion and variant.reinsertion.method)
             if method is not None
     ):
         logger.info(

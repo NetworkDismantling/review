@@ -26,7 +26,9 @@ written as text on the command line and in the results::
     CollectiveInfluence:l=1,2               two variants
     CollectiveInfluence                     one variant for each value of the declared grid
     GND+smallest_component:order=degree     followed by a reinsertion
-    GNDR                                    name of the previous one, see `DismantlingMethod.add_variant`
+    GNDR                                    name of the previous one, see `Variant`
+    CoreGDM                                 with the reinsertion that is part of the method, if any
+    CoreGDM+none                            without it
 
 A parameter may only be there to be tuned on each network, as the trained model of GDM. Every value is
 run and stored, but the result of the method is the best one: ``GDM`` is then a single variant, whose
@@ -38,14 +40,16 @@ import re
 from dataclasses import dataclass, field, replace
 from itertools import product
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from graph_tool import Graph
 
 from network_dismantling.common.dismantlers import dismantler_wrapper
-from network_dismantling.common.reinsertion import REMOVAL_ORDERS, removal_scores
+from network_dismantling.common.reinsertion import NO_REINSERTION, REMOVAL_ORDERS, removal_scores
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler, threshold_dismantler
+
+_logger = logging.getLogger(__name__)
 
 ParameterValue = Union[bool, int, float, str]
 ParameterGrid = Mapping[str, Sequence[ParameterValue]]
@@ -110,8 +114,12 @@ def format_key(name: str, parameters: Mapping[str, ParameterValue]) -> str:
     return ":".join([name, *(f"{key}={_format_value(parameters[key])}" for key in sorted(parameters))])
 
 
+def _source_folder(function: Callable) -> Path:
+    return Path(inspect.getfile(inspect.unwrap(function))).resolve().parent
+
+
 class _Method:
-    """Metadata of a registered function. See the decorators in :mod:`network_dismantling._sorters`."""
+    """A function with its metadata."""
 
     key: str
     function: Callable
@@ -120,30 +128,34 @@ class _Method:
     # Values accepted by the parameters that are strings
     choices: Dict[str, Tuple[str, ...]]
 
-    name: str | None = None
-    short_name: str | None = None
+    name: str
+    short_name: str
 
     description: str | None = None
-    citation: str | None = None
     authors: Union[str, List[str]] | None = None
+    # Link to the original code or to the paper
     source: str | None = None
-
+    # Taken from the files `LICENSE` and `CITATION.*` in the folder of the function, if any
     license_file: Path | None = None
     citation_file: Path | None = None
+    citation: str | None = None
 
     def __init__(
             self,
             function: Callable,
             short_name: str,
+            key: Optional[str] = None,
+            name: Optional[str] = None,
             parameters: Optional[ParameterGrid] = None,
             choices: Optional[Mapping[str, Sequence[str]]] = None,
-            **kwargs,
+            **metadata,
     ):
         if not isinstance(short_name, str):
-            raise RuntimeError(f"Short name not defined for {function.__name__}")
+            raise ValueError(f"Short name not defined for {function.__name__}")
 
-        self.key = function.__name__
+        self.key = key or function.__name__
         self.function = function
+        self.name = name or self.key
         self.short_name = short_name
         self.parameters = _checked_grid(function, parameters)
         self.choices = {name: values for name, values in self.parameters.items() if isinstance(values[0], str)}
@@ -154,11 +166,17 @@ class _Method:
                 raise ValueError(f"{self.key}: some values of '{name}' are not among its choices")
             self.choices[name] = tuple(values)
 
-        for key, value in kwargs.items():
-            setattr(self, key, value)
+        for attribute, value in metadata.items():
+            if not hasattr(type(self), attribute):
+                raise TypeError(f"{self.key}: unknown argument '{attribute}'")
+            setattr(self, attribute, value)
 
-        if self.name is None:
-            self.name = self.key
+        folder = _source_folder(function)
+        if self.license_file is None:
+            self.license_file = next(folder.glob("LICENSE"), None)
+        if self.citation is None:
+            self.citation_file = next(folder.glob("CITATION.*"), None)
+            self.citation = self.citation_file.read_text().strip() if self.citation_file else ""
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(key={self.key!r}, name={self.name!r})"
@@ -175,10 +193,15 @@ class ReinsertionMethod(_Method):
     - ``order``: how the nodes left are then removed. It changes the LCC curve, but not the number of
       removals. See :func:`~network_dismantling.common.reinsertion.removal_scores`.
     - ``target``: see :data:`REINSERTION_TARGETS`. Only the first is tried by default.
+
+    The arguments are those of :class:`DismantlingMethod` that describe a function: ``short_name``,
+    ``key``, ``name``, ``parameters``, ``choices``, ``description``, ``citation``, ``authors``, ``source``.
     """
 
     def __init__(self, function: Callable, short_name: str, **kwargs):
         super().__init__(function, short_name, **kwargs)
+        if self.key == NO_REINSERTION:
+            raise ValueError(f"'{NO_REINSERTION}' cannot be the name of a reinsertion method")
         for name, values, choices in [
             ("order", REMOVAL_ORDERS, REMOVAL_ORDERS),
             ("target", REINSERTION_TARGETS[:1], REINSERTION_TARGETS),
@@ -187,6 +210,10 @@ class ReinsertionMethod(_Method):
                 raise ValueError(f"{self.key}: '{name}' is already a parameter of every reinsertion method")
             self.parameters[name] = values
             self.choices[name] = choices
+
+    def variant(self, **parameters: ParameterValue) -> "ReinsertionVariant":
+        """Return this method with a value for each of its parameters."""
+        return ReinsertionVariant(self, parameters)
 
     def __call__(
             self,
@@ -229,17 +256,90 @@ class ReinsertionMethod(_Method):
         return removal_scores(network, removed, reinserted, order)
 
 
+def _check_parameters(method: _Method, parameters: Mapping[str, ParameterValue], optional: Sequence[str] = ()) -> None:
+    declared = set(method.parameters)
+    if not declared - set(optional) <= set(parameters) <= declared:
+        raise ValueError(f"{method.key} needs a value for: {', '.join(sorted(declared)) or 'nothing'}. "
+                         f"Got: {dict(parameters)}")
+
+
+@dataclass(frozen=True)
+class ReinsertionVariant:
+    """A reinsertion method with a value for each of its parameters."""
+
+    method: ReinsertionMethod
+    parameters: Mapping[str, ParameterValue]
+
+    def __post_init__(self):
+        _check_parameters(self.method, self.parameters)
+
+    @property
+    def key(self) -> str:
+        """Text that identifies the reinsertion."""
+        return format_key(self.method.key, self.parameters)
+
+
+@dataclass(frozen=True)
+class Variant:
+    """Name, and optionally other metadata, of a variant that is often used.
+
+    It is not a new experiment: the name is a shortcut for the command line, the plots and the tables.
+
+    Attributes:
+        alias: Name of the variant, for the command line.
+        parameters: Value of all the parameters of the method, except ``best_of``.
+        reinsertion: Reinsertion to run on the removals of the method, or None. By default, the one
+            that is part of the method, if any.
+        name: Human-readable name.
+        short_name: Name for the plots and the tables.
+        plot_color: By default, the one of the method.
+    """
+
+    alias: str
+    parameters: Mapping[str, ParameterValue] = field(default_factory=dict)
+    reinsertion: Union[ReinsertionVariant, None, Literal["default"]] = "default"
+    name: Optional[str] = None
+    short_name: Optional[str] = None
+    plot_color: Optional[str] = None
+
+
 class DismantlingMethod(_Method):
-    """A registered dismantling algorithm."""
+    """A dismantling algorithm, as its authors made it, and the names of its variants.
+
+    Usually it is created and registered with the decorator
+    :func:`~network_dismantling._sorters.dismantling_method`. Otherwise, use
+    :func:`register_dismantling_method`.
+
+    Args:
+        function: It receives the network, the parameters and the target size of the LCC. See
+            :func:`~network_dismantling.common.dismantlers.dismantler_wrapper`.
+        short_name: Name for the plots and the tables.
+        key: Name for the command line and the results. By default, the one of the function.
+        name: Human-readable name.
+        parameters: Arguments of the function to explore, with their values, e.g.
+            ``{"l": [1, 2, 3]}``. Every combination is run and stored separately. Other values can be
+            chosen on the command line. Arguments that are not listed are not stored.
+        choices: Values accepted by the parameters that are strings. By default, those in ``parameters``.
+        reinsertion: Reinsertion method, with its parameters, that is part of the algorithm. The run
+            without it is also stored.
+        variants: Names of the variants that are often used.
+        **metadata: Any other attribute of the class.
+
+    Raises:
+        TypeError: If an argument does not exist.
+        ValueError: If the parameters or the variants are not valid.
+    """
 
     method_type: str | None = None  # e.g. "heuristic", "ml_based", "spectral", "optimization"
     dynamic: bool | None = None
+    # Whether the function itself does a reinsertion, that cannot be separated
     includes_reinsertion: bool = False
 
     # Key of the method whose removals this one needs. It receives them, as a list of static IDs,
-    # in an argument with that name
+    # in an argument with that name. For a reinsertion use `reinsertion` instead
     depends_on: str | None = None
-    required_imports: List[str]
+    # Packages that the function needs, e.g. PyTorch
+    required_imports: Sequence[str] = ()
 
     # Parameter to tune on each network: the result of the method is the run with the lowest AUC
     best_of: str | None = None
@@ -249,14 +349,37 @@ class DismantlingMethod(_Method):
     plot_color: str | None = None
     plot_marker: str | None = None
 
-    def __init__(self, function: Callable, short_name: str, **kwargs):
-        self.required_imports = []
+    reinsertion: Optional[ReinsertionVariant]
+    variants: List["MethodVariant"]
+
+    def __init__(
+            self,
+            function: Callable,
+            short_name: str,
+            reinsertion: Optional[ReinsertionVariant] = None,
+            variants: Sequence[Variant] = (),
+            **kwargs,
+    ):
         super().__init__(function, short_name, **kwargs)
 
         if isinstance(self.depends_on, DismantlingMethod):
             self.depends_on = self.depends_on.key
         if self.best_of is not None and self.best_of not in self.parameters:
             raise ValueError(f"{self.key} has no parameter '{self.best_of}'")
+
+        self.reinsertion = reinsertion
+        self.variants = [
+            MethodVariant(
+                method=self,
+                parameters=variant.parameters,
+                reinsertion=self.reinsertion if variant.reinsertion == "default" else variant.reinsertion,
+                alias=variant.alias,
+                name=variant.name,
+                short_name=variant.short_name,
+                plot_color=variant.plot_color,
+            )
+            for variant in variants
+        ]
 
     def __call__(self, *args, **kwargs):
         output = self.function(*args, **kwargs)
@@ -265,38 +388,6 @@ class DismantlingMethod(_Method):
         output["heuristic"] = self.key
 
         return output
-
-    def add_variant(
-            self,
-            alias: str,
-            parameters: Optional[Mapping[str, ParameterValue]] = None,
-            reinsertion: Optional[ReinsertionMethod] = None,
-            reinsertion_parameters: Optional[Mapping[str, ParameterValue]] = None,
-            **metadata,
-    ) -> "MethodVariant":
-        """Give a name, and optionally other metadata, to a variant of this method.
-
-        The variant is not a new experiment: it only gets a shorter name for the command line, the
-        plots and the tables.
-
-        Args:
-            alias: Name of the variant.
-            parameters: Value of all the parameters, except ``best_of``.
-            reinsertion: Reinsertion method to run on the removals of this method.
-            reinsertion_parameters: Value of all the parameters of the reinsertion.
-            **metadata: ``name``, ``short_name`` and ``plot_color``, if the default is not good.
-
-        Raises:
-            ValueError: If the alias is already used, or some parameters are missing or unknown.
-        """
-        if alias in dismantling_methods or alias in named_variants:
-            raise ValueError(f"The name {alias} is already used")
-
-        variant = MethodVariant(self, dict(parameters or {}), reinsertion, dict(reinsertion_parameters or {}),
-                                alias=alias, **metadata)
-        named_variants[alias] = variant
-
-        return variant
 
 
 @dataclass(frozen=True)
@@ -309,8 +400,7 @@ class MethodVariant:
 
     method: DismantlingMethod
     parameters: Mapping[str, ParameterValue] = field(default_factory=dict)
-    reinsertion: Optional[ReinsertionMethod] = None
-    reinsertion_parameters: Mapping[str, ParameterValue] = field(default_factory=dict)
+    reinsertion: Optional[ReinsertionVariant] = None
 
     alias: Optional[str] = None
     name: Optional[str] = None
@@ -318,12 +408,7 @@ class MethodVariant:
     plot_color: Optional[str] = None
 
     def __post_init__(self):
-        for method, parameters in [(self.method, self.parameters), (self.reinsertion, self.reinsertion_parameters)]:
-            declared = set() if method is None else set(method.parameters)
-            optional = {self.method.best_of} if method is self.method else set()
-            if not declared - optional <= set(parameters) <= declared:
-                raise ValueError(f"{'The reinsertion' if method is None else method.key} needs a value for: "
-                                 f"{', '.join(sorted(declared)) or 'nothing'}. Got: {dict(parameters)}")
+        _check_parameters(self.method, self.parameters, optional=[self.method.best_of])
 
         for attribute in ("name", "short_name"):
             if getattr(self, attribute) is None:
@@ -337,27 +422,43 @@ class MethodVariant:
             return f"{label} ({values})" if values else label
 
         label = with_values(getattr(self.method, attribute), self.parameters)
-        if self.reinsertion is None:
+        if self.reinsertion == self.method.reinsertion:
             return label
+        if self.reinsertion is None:
+            return f"{label} without reinsertion" if attribute == "name" else f"{label} -R"
         if self.alias is not None:
             return f"{label} + Reinsertion" if attribute == "name" else f"{label} +R"
 
-        reinsertion = with_values(getattr(self.reinsertion, attribute), self.reinsertion_parameters)
+        reinsertion = with_values(getattr(self.reinsertion.method, attribute), self.reinsertion.parameters)
 
         return f"{label} + {reinsertion}" if attribute == "name" else f"{label} +{reinsertion}"
 
     @property
     def reinsertion_key(self) -> Optional[str]:
-        """Text that identifies the reinsertion, or None."""
-        if self.reinsertion is None:
-            return None
+        """Text that identifies the reinsertion, or None.
 
-        return format_key(self.reinsertion.key, self.reinsertion_parameters)
+        If it is part of the method but is not done, it is :data:`NO_REINSERTION`: the results say it
+        even where the method is not registered.
+        """
+        if self.reinsertion is None:
+            return None if self.method.reinsertion is None else NO_REINSERTION
+
+        return self.reinsertion.key
 
     @property
     def key(self) -> str:
         """Text that identifies the variant. It does not depend on its name."""
         return make_variant_key(self.method.key, self.parameters, self.reinsertion_key)
+
+    @property
+    def short_key(self) -> str:
+        """Shortest text that selects the variant: its name, or the key without the default reinsertion."""
+        if self.alias is not None:
+            return self.alias
+        if self.reinsertion == self.method.reinsertion:
+            return format_key(self.method.key, self.parameters)
+
+        return self.key
 
     @property
     def candidates(self) -> List["MethodVariant"]:
@@ -446,13 +547,13 @@ class MethodVariant:
         )
 
     def _run_reinsertion(self, network, stop_condition, removals, reached_lcc_size, logger):
-        parameters = dict(self.reinsertion_parameters)
+        parameters = dict(self.reinsertion.parameters)
         if parameters.pop("target") == "reached":
             stop_condition = min(stop_condition, reached_lcc_size)
 
         @dismantler_wrapper(dismantler=lcc_threshold_dismantler if self.method.lcc_only else threshold_dismantler)
         def scores(network, **_):
-            return self.reinsertion(network, removals, stop_condition, logger=logger, **parameters)
+            return self.reinsertion.method(network, removals, stop_condition, logger=logger, **parameters)
 
         return scores(network=network, stop_condition=stop_condition, logger=logger)
 
@@ -460,6 +561,41 @@ class MethodVariant:
 dismantling_methods: Dict[str, DismantlingMethod] = {}
 reinsertion_methods: Dict[str, ReinsertionMethod] = {}
 named_variants: Dict[str, MethodVariant] = {}
+
+
+def register_dismantling_method(method: DismantlingMethod) -> None:
+    """Make a method, and the names of its variants, available to the command line and to the results.
+
+    Raises:
+        ValueError: If a name is already used by another method.
+    """
+    previous = dismantling_methods.get(method.key)
+    others = {alias for alias, variant in named_variants.items() if variant.method is not previous}
+    used = others | set(dismantling_methods) | {method.key}
+    if method.key in others:
+        raise ValueError(f"The name {method.key} is already used")
+    for variant in method.variants:
+        if variant.alias in used:
+            raise ValueError(f"The name {variant.alias} is already used")
+        used.add(variant.alias)
+
+    if previous is not None:
+        _logger.warning(f"{method.key} from {method.function.__module__} replaces the method with the same name "
+                        f"from {previous.function.__module__}")
+        for variant in previous.variants:
+            named_variants.pop(variant.alias, None)
+
+    dismantling_methods[method.key] = method
+    named_variants.update((variant.alias, variant) for variant in method.variants)
+
+
+def register_reinsertion_method(method: ReinsertionMethod) -> None:
+    """Make a reinsertion method available to the command line and to the results."""
+    if method.key in reinsertion_methods:
+        _logger.warning(f"{method.key} from {method.function.__module__} replaces the reinsertion with the same name "
+                        f"from {reinsertion_methods[method.key].function.__module__}")
+
+    reinsertion_methods[method.key] = method
 
 
 def make_variant_key(
@@ -518,23 +654,25 @@ def select_variants(text: str) -> List[MethodVariant]:
 
     if method_text in named_variants:
         sources = [named_variants[method_text]]
-        if not reinsertion_texts:
-            return sources
-        if sources[0].reinsertion is not None:
+        if reinsertion_texts and sources[0].reinsertion not in (None, sources[0].method.reinsertion):
             raise ValueError(f"{method_text} already has a reinsertion")
     else:
         method, candidates = _parse_method(method_text, dismantling_methods)
-        sources = [_named(MethodVariant(method, parameters)) for parameters in candidates]
+        sources = [MethodVariant(method, parameters, method.reinsertion) for parameters in candidates]
 
     if not reinsertion_texts:
-        return sources
+        return [_named(source) for source in sources]
 
-    reinsertion, candidates = _parse_method(reinsertion_texts[0], reinsertion_methods)
+    if reinsertion_texts == [NO_REINSERTION]:
+        reinsertions = [None]
+    else:
+        reinsertion, candidates = _parse_method(reinsertion_texts[0], reinsertion_methods)
+        reinsertions = [ReinsertionVariant(reinsertion, parameters) for parameters in candidates]
 
     return [
-        _named(MethodVariant(source.method, source.parameters, reinsertion, parameters))
+        _named(MethodVariant(source.method, source.parameters, reinsertion))
         for source in sources
-        for parameters in candidates
+        for reinsertion in reinsertions
     ]
 
 
@@ -570,7 +708,7 @@ def find_result(
     best_of = dismantling_methods[method].best_of
     parameters = {name: value for name, value in parameters.items() if name != best_of}
 
-    return find_variant(make_variant_key(method, parameters, reinsertion_key))
+    return find_variant(make_variant_key(method, parameters, reinsertion_key or NO_REINSERTION))
 
 
 def all_variants() -> List[MethodVariant]:

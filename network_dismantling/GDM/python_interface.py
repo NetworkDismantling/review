@@ -25,6 +25,7 @@ from network_dismantling.GDM.model_files import default_models, find_models
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler
 from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
+from network_dismantling.registry import Variant
 
 # Shared with CoreGDM. Every model is run, and the result is the best one for each network
 grid_info = dict(
@@ -37,11 +38,8 @@ grid_info = dict(
     required_imports=["torch", "torch_geometric"],
 )
 
-# The reinsertion of the papers. Its target is the LCC size reached by GDM
-reinsertion_info = dict(
-    reinsertion=smallest_component,
-    reinsertion_parameters={"ties": "index", "order": "original", "target": "reached"},
-)
+# The reinsertion of the papers. Its target is the LCC size reached by the model
+model_reinsertion = smallest_component.variant(ties="index", order="original", target="reached")
 
 
 def model_predictor(network: Graph, sorting_function, **kwargs) -> Tuple[np.ndarray, float]:
@@ -54,6 +52,14 @@ def model_predictor(network: Graph, sorting_function, **kwargs) -> Tuple[np.ndar
     short_name="GDM",
     plot_color="#3080bd",
     source="https://github.com/NetworkScienceLab/GDM/",
+    variants=[
+        Variant(
+            "GDMR",
+            reinsertion=model_reinsertion,
+            name="Graph Dismantling Machine + Reinsertion",
+            plot_color="#084488",
+        ),
+    ],
     **grid_info,
 )
 @dismantler_wrapper(predictor=model_predictor, dismantler=lcc_threshold_dismantler)
@@ -61,12 +67,3 @@ def GDM(network: Graph, model: str, logger, **kwargs) -> Tuple[np.ndarray, float
     from network_dismantling.GDM.inference import predict
 
     return predict(network, model, logger=logger)
-
-
-GDMR = GDM.add_variant(
-    "GDMR",
-    name="Graph Dismantling Machine + Reinsertion",
-    short_name="GDM +R",
-    plot_color="#084488",
-    **reinsertion_info,
-)

@@ -220,10 +220,10 @@ def test_the_run_before_a_reinsertion_is_not_that_of_another_run(folder, network
     assert stored(folder)["source_run_id"].isna().all()
 
 
-@pytest.mark.parametrize("prefix, method", [
-    ("GAT_Model_LCC_ONLY", "GDM"), ("GAT_Model_CORE_LCC_ONLY", "CoreGDM_no_reinsertion"),
+@pytest.mark.parametrize("prefix, method, no_reinsertion", [
+    ("GAT_Model_LCC_ONLY", "GDM", "missing"), ("GAT_Model_CORE_LCC_ONLY", "CoreGDM", "none"),
 ])
-def test_grids_of_the_models(folder, network, prefix, method):
+def test_grids_of_the_models(folder, network, prefix, method, no_reinsertion):
     removals = dismantle(network, np.random.default_rng(0).permutation(60))
     files = folder / "T_0.1"
     paths = [
@@ -233,11 +233,12 @@ def test_grids_of_the_models(folder, network, prefix, method):
 
     assert import_files(folder, *paths, threshold=None)["imported"] == 2
 
-    runs = stored(folder).set_index("reinsertion")
+    key = "smallest_component:order=original:target=reached:ties=index"
+    runs = stored(folder).fillna({"reinsertion": "missing"}).set_index("reinsertion")
+    assert set(runs.index) == {no_reinsertion, key}
     assert set(runs["method"]) == {method}
     assert set(runs["parameters"]) == {'{"model":"CL40_30_H5_5_FL100_100"}'}
-    key = "smallest_component:order=original:target=reached:ties=index"
-    assert runs.loc[key, "source_run_id"] == runs.loc[runs.index.isna(), "run_id"].item()
+    assert runs.loc[key, "source_run_id"] == runs.loc[runs.index != key, "run_id"].item()
 
 
 def test_best_runs_whose_model_was_not_saved(folder, network):

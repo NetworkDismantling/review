@@ -1,4 +1,6 @@
 """The dismantler CLI stores every run, resumes, and passes the dependencies to the methods."""
+import subprocess
+import sys
 from unittest.mock import patch
 
 import numpy as np
@@ -167,3 +169,17 @@ def test_plots_and_tables_can_read_the_results(network_path, store):
 def test_reading_an_empty_directory_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="No results"):
         read_run_frame(tmp_path)
+
+
+def test_the_command_line_runs_the_method_and_then_the_reinsertion(network_path, store):
+    result = subprocess.run(
+        [sys.executable, "-m", "network_dismantling.dismantler", "-l", str(network_path.parent), "-t", "0.1",
+         "-H", "degree+smallest_component:ties=index:order=degree", "-o", str(store.path)],
+        capture_output=True, text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Cite Smallest Component Reinsertion" in result.stderr + result.stdout
+    assert read_run_frame(store.path)["heuristic"].tolist() == [
+        "degree", "degree+smallest_component:order=degree:target=threshold:ties=index",
+    ]

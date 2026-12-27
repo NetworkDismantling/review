@@ -8,7 +8,7 @@ import pytest
 from network_dismantling.CI import original
 from network_dismantling.CI.python_interface import CollectiveInfluence
 from network_dismantling.heuristics.python_interface import degree
-from network_dismantling.utils.compare_originals import find_original, first_difference, main
+from network_dismantling.utils.compare_originals import find_original, first_difference, main, random_networks
 
 pytestmark = pytest.mark.skipif(None in (shutil.which("make"), shutil.which("gcc")), reason="it must be compiled")
 
@@ -76,3 +76,11 @@ def test_methods_without_the_original_code(arguments):
 ])
 def test_first_difference(first, second, expected):
     assert first_difference(first, second) == expected
+
+
+def test_the_random_networks_are_always_the_same():
+    first, second = [
+        [(name, network.get_edges().tolist()) for name, network in random_networks(10)] for _ in range(2)
+    ]
+
+    assert first == second

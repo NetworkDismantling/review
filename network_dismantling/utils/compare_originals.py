@@ -120,7 +120,7 @@ def compare(
 def random_networks(number: int, seed: int = 0) -> Iterator[Tuple[str, Graph]]:
     """Generate small networks of different kinds. One in ten is larger, with up to 2600 nodes."""
     random = np.random.default_rng(seed)
-    seed_rng(seed)
+    seed_rng(seed + 1)  # With 0, graph-tool would choose a random seed
     for i in range(number):
         num_nodes = int(random.integers(3, 2600 if i % 10 == 9 else 300))
         kind = ("sparse", "dense", "price", "lattice", "ring")[i % 5]

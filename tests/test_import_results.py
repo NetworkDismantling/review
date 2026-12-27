@@ -142,7 +142,11 @@ def test_old_names_and_scores_computed_again(folder, network):
     assert dict(zip(runs["method"], runs["parameters"])) == {
         "CollectiveInfluence": '{"l":2}',
         "degree_dynamic": "{}",
+        # Its seed is not known
         "ExplosiveImmunization": '{"candidates":1000,"sigma":1}',
+    }
+    assert set(read_run_frame(folder / "runs")["heuristic"]) == {
+        "CollectiveInfluenceL2", "degree_dynamic", "ExplosiveImmunization:candidates=1000:sigma=1",
     }
 
 

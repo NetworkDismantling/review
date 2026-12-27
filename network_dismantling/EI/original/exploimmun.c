@@ -11,10 +11,10 @@ int main(int argc, char **argv) {
     //----------------------------------------------
     /*	 INITIALIZATION 	*/
     //----------------------------------------------
-    if (argc < 7) {
+    if (argc < 8) {
         // fprintf(stderr,"USAGE: ./exploimmun <Number of candidates> <Network file>\n");
         fprintf(stderr,
-                "USAGE: ./exploimmun <Number of candidates> <Network file> <Output file> <Threshold> <Sigma> <Threshold conditions file>\n");
+                "USAGE: ./exploimmun <Number of candidates> <Network file> <Output file> <Threshold> <Sigma> <Threshold conditions file> <Seed>\n");
         return -1;
     }
     kk = atoi(argv[1]);        //number of candidates
@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
     eff_thr = 6;                    // effective degree cut-off
     effective_degree(graph);            // effective degree computation
     root = (int *) malloc(sizeof(int) * BUFFER);    //needed for the computation of scores, auxiliar.
-    initialize_rng(time(0));
+    initialize_rng(strtoul(argv[7], NULL, 10));    // Edit by M. Grassia: it was the current time
     //	double threshold=1./sqrt(N); 	//approx. percolation threshold where to start sigma2
     struct timeval time_begin, time_end;
     //----------------------------------------------

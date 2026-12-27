@@ -5,19 +5,27 @@ Francisco J. Pérez-Reche, and Antonio Politi Phys. Rev. Lett. **117**, 208301.
 
 Please, refer to the paper for details of the algorithm.
 
+The framework uses the compiled module in `native/`:
+
+```
+python network_dismantling/dismantler.py -l <DATASET_FOLDER> -t 0.1 -H ExplosiveImmunization:sigma=1:candidates=1000:seed=5489
+```
+
+The rest of this file is about the code of the authors, in `original/`, which is only used to compare the results. It has
+a few changes, listed in `original/__init__.py`.
+
 ## Compiling
 
-The codes are in the `Library` folder. Download the Library on your workspace and compile using
+`python -m network_dismantling.utils.compare_originals -H ExplosiveImmunization` compiles and runs it. To only compile it:
 
 ```
-$ make -C Library
+$ make -C original
 ```
-
-Upon success, the executable `exploimmun` will be created in you workspace
 
 ## Using the algorithm
 
-To run the code use
+The program as published by its authors is used as described below. The copy in `original/` has other arguments
+(network, output files, target size, score and seed): `original/__init__.py` is an example of their use.
 
 ```
 $ ./exploimmun <m> <network.txt>
@@ -47,4 +55,4 @@ All the output files are generated in the workspace
 ## Algorithm parameters
 
 The only parameter the program requires is `m`. The effective degree cut-off is set to 6. The threshold where the second
-score is invoked is set to 1/sqrt(N). These two parameters can be easily changed from the file `Library/exploimmun.c`
+score is invoked is set to 1/sqrt(N). These two parameters can be easily changed from the file `original/exploimmun.c`

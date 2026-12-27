@@ -26,6 +26,7 @@ Node *read_net(char *name) {
         graph[i].neigh = (Node **) malloc(sizeof(Node *) * BUFFER);
         graph[i].pointer = graph + i;
         graph[i].virtual_degree = 0;
+        graph[i].effective_degree = 0;    // Edit by M. Grassia: effective_degree() reads it before setting it
         graph[i].n = 1;
         graph[i].selected = false;
     }

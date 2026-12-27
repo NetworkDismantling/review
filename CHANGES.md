@@ -80,6 +80,10 @@
 ## Results of Explosive Immunization
 
 - Explosive Immunization (EI) follows the removal order computed by the algorithm. Before, the nodes were removed in decreasing order of ID, and the output of the second phase (sigma 2) was not used.
+- It is a compiled module, and no longer a separate program. The removals are the same as those of the original C code with the same random numbers, ties included.
+- The seed is a parameter, e.g. `-H ExplosiveImmunization:seed=1,2,3`, as well as `sigma` and `candidates`. Before, it was the current time, and every run was different. The random engine is `std::mt19937`, the same on every system.
+- The original program sometimes read out of its arrays, with one random number out of 2^31. With 1000 candidates, it is expected about once in four runs on a network with 100 thousand nodes, and more often on larger ones. That number is now skipped.
+- The old results are imported without the seed, which was not saved.
 
 ## Results Directory
 

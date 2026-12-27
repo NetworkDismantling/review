@@ -1,112 +1,30 @@
-import logging
-from pathlib import Path
-
+import numpy as np
 from graph_tool import Graph
-from parse import compile
 
-from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
+from network_dismantling.common.core import to_core_graph
+from network_dismantling.common.dismantlers import dismantler_wrapper
+from network_dismantling.common.reinsertion import removal_scores
+from network_dismantling.EI._native import explosive_immunization
 from network_dismantling.registry import Parameter, Variant
 
-targets_num_expression = compile("Vaccinated nodes {num:d}")
-
-_EI_DIR = Path(__file__).resolve().parent
-executable = "exploimmun"
-
-
-def explosive_immunization_scores(
-        network: Graph,
-        stop_condition: int,
-        sigma: int,
-        candidates: int,
-        logger: logging.Logger = logging.getLogger("dummy"),
-        **kwargs
-):
-    """Run Explosive Immunization and return the removal order as scores.
-
-    The algorithm starts with every node vaccinated (removed) and un-vaccinates them one at a time,
-    so the reversed sequence is a removal order. Up to the target size the nodes are chosen with
-    sigma 1; from there on with ``sigma``. Hence the two variants remove the same nodes, in a
-    different order.
-    """
-    from subprocess import run, CalledProcessError
-    from tempfile import NamedTemporaryFile
-
-    import numpy as np
-    from graph_tool.all import remove_parallel_edges, remove_self_loops
-
-    from network_dismantling.common.logging.pipe import LogPipe
-
-    cd_cmd = f"cd {_EI_DIR} && "
-
-    # Not sure if EI supports parallel edges or self-loops.
-    # Remove them as this fixes a bug and as they do not alter the dismantling set
-    remove_parallel_edges(network)
-    remove_self_loops(network)
-
-    static_id = network.vertex_properties["static_id"]
-
-    assert static_id.a.min() == 0, "Static id must start from 0"
-    assert (
-            static_id.a.max() == network.num_vertices() - 1
-    ), "Static id must be consecutive"
-
-    with (
-        NamedTemporaryFile("w+", suffix=".ei_net") as network_f,
-        NamedTemporaryFile("r+", suffix=".ei_out") as output_f,
-        NamedTemporaryFile("w+", suffix=".ei_thr") as threshold_f,
-        LogPipe(logger=logger, level=logging.INFO) as stdout_pipe,
-        LogPipe(logger=logger, level=logging.ERROR) as stderr_pipe,
-    ):
-        network_f.write("{}\n".format(network.num_vertices()))
-        for edge in network.edges():
-            network_f.write(
-                "{} {}\n".format(static_id[edge.source()], static_id[edge.target()])
-            )
-        network_f.flush()
-
-        cmds = [
-            "make -C Library",
-            f"./{executable} {candidates} {network_f.name} {output_f.name} {stop_condition} {sigma} {threshold_f.name}",
-        ]
-
-        for cmd in cmds:
-            try:
-                logger.debug(f"Running: {cd_cmd + cmd}")
-                run(
-                    cd_cmd + cmd,
-                    shell=True,
-                    stdout=stdout_pipe,
-                    stderr=stderr_pipe,
-                    text=True,
-                    check=True,
-                )
-            except CalledProcessError as e:
-                raise RuntimeError(f"EI binary failed on cmd '{cmd}': {e}") from e
-
-        output_f.seek(0)
-        removal_order = np.loadtxt(output_f, dtype=int, ndmin=1)
-
-    num_nodes = network.num_vertices()
-    if not np.array_equal(np.sort(removal_order), np.arange(num_nodes)):
-        raise RuntimeError("EI did not return every node exactly once")
-
-    # The first node to remove gets the highest score
-    output = np.empty(num_nodes, dtype=int)
-    output[removal_order] = np.arange(num_nodes, 0, -1)
-
-    return output
+# The authors use the current time: every run is different. This is the default one of std::mt19937, as in GND
+DEFAULT_SEED = 5489
 
 
 @dismantling_method(
     name="Explosive Immunization",
     short_name="EI",
     source="https://github.com/pclus/explosive-immunization/",
-    parameters={"sigma": Parameter([1, 2], choices=[1, 2]), "candidates": Parameter([1000], minimum=1)},
+    parameters={
+        "sigma": Parameter([1, 2], choices=[1, 2]),
+        "candidates": Parameter([1000], minimum=1),
+        "seed": Parameter([DEFAULT_SEED], minimum=0, maximum=2 ** 32 - 1),
+    },
     variants=[
         Variant(
             f"EI_s{sigma}",
-            parameters={"sigma": sigma, "candidates": 1000},
+            parameters={"sigma": sigma, "candidates": 1000, "seed": DEFAULT_SEED},
             name=rf"Explosive Immunization $\sigma={sigma}$",
             short_name=rf"EI $\sigma={sigma}$",
         )
@@ -114,5 +32,29 @@ def explosive_immunization_scores(
     ],
 )
 @dismantler_wrapper
-def ExplosiveImmunization(network: Graph, sigma: int, candidates: int, **kwargs):
-    return explosive_immunization_scores(network, sigma=sigma, candidates=candidates, **kwargs)
+def ExplosiveImmunization(network: Graph, sigma: int, candidates: int, seed: int, stop_condition: int,
+                          **kwargs) -> np.ndarray:
+    """Explosive Immunization.
+
+    The algorithm is in ``native/explosive_immunization.cpp``. It gives the same removals as the original
+    code, in ``original/``.
+
+    All the nodes start as removed, and are put back one at a time: the opposite is the order of removal.
+    Up to the target size of the LCC they are chosen with sigma 1, and from there on with ``sigma``. Hence
+    the two values remove the same nodes, in a different order.
+
+    Args:
+        network: The network.
+        sigma: Score of the nodes, 1 or 2.
+        candidates: How many random nodes are compared, each time that one is put back.
+        seed: Seed of the choice of the candidates.
+        stop_condition: Target size of the LCC.
+
+    Returns:
+        The scores of the vertices: the highest is removed first.
+    """
+    removed = explosive_immunization(
+        to_core_graph(network), switch_size=stop_condition, sigma=sigma, candidates=candidates, seed=seed,
+    )
+
+    return removal_scores(network, removed, reinserted=[], order="original")

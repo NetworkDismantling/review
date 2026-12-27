@@ -59,6 +59,9 @@ LEGACY_NAMES = {
     "GND": "GND:seed=1",
     "GNDR": "GND:seed=1+smallest_component:order=degree:target=threshold:ties=index",
 }
+# Parameters whose value was not saved. The runs are stored without them, and do not count as those of the
+# current method. The seed of Explosive Immunization was the time at which it was run
+UNKNOWN_PARAMETERS = {"ExplosiveImmunization": {"seed"}}
 
 # Every run has all its removals: a few of them can be large
 ROWS_AT_A_TIME = 32
@@ -164,6 +167,8 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
 
     # Of GDM and CoreGDM, only the best run was sometimes saved, without its model
     parameters = {**variant.parameters, **model}
+    for unknown in UNKNOWN_PARAMETERS.get(variant.method.key, ()):
+        del parameters[unknown]
     if variant.reinsertion is None:
         return variant.method.key, parameters, None
 

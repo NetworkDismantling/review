@@ -80,6 +80,12 @@ pytest = ">=9.2.0,<10"
 # IDE integration
 pixi-pycharm = ">=0.0.13,<0.0.14"
 
+[target.linux.dependencies]
+# Since version 2.0 the compiler does not come with `ar`, and not all systems have it
+binutils = "*"
+# For the programs of the authors, in the `original` folders. On macOS it comes with the developer tools
+make = "*"
+
 # ============================================================================
 # PyPI Dependencies
 # ============================================================================

@@ -31,9 +31,15 @@
 
 - Methods declare their parameters in the decorator, e.g. `parameters={"l": [1, 2, 3]}`. Every combination is a separate run. Values can be chosen on the command line, e.g. `-H CollectiveInfluence:l=2,4`.
 - Any method can be followed by any reinsertion, e.g. `-H GND+smallest_lcc`. The previous names (`CollectiveInfluenceL2`, `GNDR`, `network_entanglement_small`, ...) still work, and identify the same runs.
-- The reinsertion was rewritten in the compiled core, with three criteria: `smallest_component` (Braunstein et al., the one used so far), `fewest_components` (Morone et al.) and `smallest_lcc` (Mugisha and Zhou). It replaces five copies of the previous code.
+- The reinsertion was rewritten in C++, with three criteria: `smallest_component` (Braunstein et al., the one used so far), `fewest_components` (Morone et al.) and `smallest_lcc` (Mugisha and Zhou). It replaces five copies of the previous code.
 - The nodes put back are the same as before. In the +R methods that sort by degree (GND, Network Entanglement, Vertex Entanglement), nodes with the same degree are now sorted by index, while their order used to be arbitrary: the number of removals does not change, the AUC may slightly change. The degree counts the distinct neighbors.
 - An unknown method, parameter or value is reported before anything is run.
+
+## Modularity
+
+- The compiled core (`src/core/`) is a C++ library that does not know any method: graph, components, dismantlers. Every algorithm written in C++, the reinsertion included, has its sources in the `native/` folder of the method, and is compiled as a module of its own.
+- Methods can be in other packages, with the entry points `ndbench.methods`, and compile their C++ code against the installed library. See `examples/external_method`.
+- `utils/compare_originals.py` compares a method with the code of its authors, which stays in the `original/` folder.
 
 ## Dynamic Heuristics
 
@@ -43,7 +49,7 @@
 
 ## Collective Influence
 
-- Collective Influence (CI) is in the compiled core, and no longer a separate program that is built at every run. The removals are the same as those of the original C code, ties included.
+- Collective Influence (CI) is a compiled module, and no longer a separate program that is built at every run. The removals are the same as those of the original C code, ties included.
 - It is faster, most of all with large `l`: only the nodes within `l / 2` of the removed one are visited again.
 
 ## Results of GDM and CoreGDM

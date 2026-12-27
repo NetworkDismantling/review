@@ -11,25 +11,26 @@ Published for the research community: code quality, clarity, and correctness are
 ```
 dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
                      →  common/static_dismantlers.py (order known in advance), common/dismantlers.py (step by step)
-                     →  src/core/ (C++ core, module network_dismantling._core, nanobind)
+                     →  src/core/ (C++ library `ndbench_core`, module network_dismantling._core, nanobind)
+                     →  <method>/native/ (C++ of a method, module network_dismantling.<method>._native)
                      →  common/evaluation.py (metrics of a removal sequence)
                      →  greedy_reinsertion/ (reinsertion methods, usable after any dismantling method)
                      →  common/storage/run_store.py (RunStore, one Parquet part per run)
 ```
 
 - **Each algorithm lives in its own folder** (e.g., `network_dismantling/GND/`) with a `python_interface.py` written for interoperability. C++ algorithms are invoked via `subprocess` or compiled extensions.
-- **Auto-discovery**: `network_dismantling/__init__.py` imports the `python_interface` and `reinsertion_interface` modules of every direct sub-package, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts. A missing third-party package makes a method unavailable (see `unavailable_modules`); any other import failure is logged as an error with its traceback.
+- **Auto-discovery**: `network_dismantling/__init__.py` imports the `python_interface` and `reinsertion_interface` modules of every direct sub-package, triggering `@dismantling_method` / `@reinsertion_method` decorators that populate the global `dismantling_methods` and `reinsertion_methods` dicts. A missing third-party package makes a method unavailable (see `unavailable_modules`); any other import failure is logged as an error with its traceback. Then it imports the modules declared by other installed packages with the entry points `ndbench.methods` (template: `examples/external_method`).
 - **Registries**: `dismantling_methods`, `reinsertion_methods` and `named_variants` in `registry.py`. Each entry stores metadata (name, short_name, method_type, citation, etc.) in a `DismantlingMethod` or `ReinsertionMethod` instance respectively. Both classes are callable (delegate to their `.function`).
 - **`method_type`**: optional string on `DismantlingMethod` — e.g. `"heuristic"` for node-metric heuristics, `None` for ML/optimisation algorithms. Used for filtering and categorisation.
 - **`@dismantler_wrapper`** (in `common/dismantlers.py`) transforms a scoring function into a full orchestrator: calls the predictor, runs the dismantler strategy, computes the metrics with `evaluate_removals`, and returns a result dict.
-- **Heuristics integration**: node-metric heuristics (degree, eigenvector centrality, PageRank, betweenness, random) are registered via `heuristics/python_interface.py` using `@dismantling_method(method_type="heuristic")` + `@dismantler_wrapper`. The scoring functions live in `heuristics/sorters.py`. The `*_dynamic` methods compute the scores again after each removal, in the compiled core (`src/core/rescoring.cpp`, `src/core/metrics.cpp`).
+- **Heuristics integration**: node-metric heuristics (degree, eigenvector centrality, PageRank, betweenness, random) are registered via `heuristics/python_interface.py` using `@dismantling_method(method_type="heuristic")` + `@dismantler_wrapper`. The scoring functions live in `heuristics/sorters.py`. The `*_dynamic` methods compute the scores again after each removal, in C++ (`heuristics/native/`).
 - **Graphs**: always `graph_tool.Graph`, undirected, with `vertex_properties["static_id"]` (int, original index) and `graph_properties["filename"]`. Directed graphs are auto-converted with a warning.
 - **Removal**: frozen `dataclass` with slots (`removal_num`, `node_id`, `prediction`, `lcc_size`, `slcc_size`). Values are **absolute counts**, not fractions.
 - **Storage**: `common/storage/run_store.py`. A `RunStore` is a directory of immutable Parquet parts published atomically, safe for concurrent writers; `compact()` merges the small ones. `common/storage/run_identity.py` defines the run ID (network hash, method, parameters, threshold, reinsertion, seed) and the provenance. `dismantler.py` writes to it (default `results/runs/`, ignored by git). Never put results inside the package.
 - **Reading the results**: `read_run_frame()` (`common/storage/run_frame.py`) gives the runs of one or more `RunStore` as a DataFrame, and chooses the best candidate of the grids. Plots and tables use it, then `check_threshold()`: runs with different thresholds cannot be compared.
 - **Old results**: `python -m network_dismantling.utils.import_results` copies the CSV and Parquet files of the previous versions in a `RunStore`, after removing the nodes again to check the LCC sizes. No other code reads those files.
 - **Variants** (`registry.py`): what is run and stored is a `MethodVariant`, i.e. a method, the value of its parameters and an optional reinsertion with its own. The decorators declare the grid (`parameters={"l": [1, 2, 3]}`): one run for each combination, never "the best" (that is a query on the results). Text form: `CollectiveInfluence:l=2`, `GND+smallest_component:order=degree`. `method.add_variant("GNDR", ...)` gives a variant a name, labels and colour; it does not change its identity.
-- **Reinsertion**: `@reinsertion_method` functions only choose which nodes to put back; `common/reinsertion.py` then orders the nodes left (parameter `order`). They start from the stored run of the method without reinsertion. `greedy_reinsertion/` has the three criteria R1, R2 and R3, compiled in `src/core/reinsertion.cpp`. Do not write reinsertions inside the interface of a method.
+- **Reinsertion**: `@reinsertion_method` functions only choose which nodes to put back; `common/reinsertion.py` then orders the nodes left (parameter `order`). They start from the stored run of the method without reinsertion. `greedy_reinsertion/` has the three criteria R1, R2 and R3, compiled in `greedy_reinsertion/native/`. Do not write reinsertions inside the interface of a method.
 
 - **GDM and CoreGDM** (`GDM/`, `CoreGDM/`): the published models are the values of the parameter `model`, and `best_of="model"` in the decorator makes the result the best one for each network. All the candidates are stored. `GDM/inference.py` only computes the scores; `GDM/dataset_generator.py` (training targets, compiled brute force) and `GDM/train.py` create new models. `GDM_MODELS_FOLDER` replaces the folder of the weights: the run ID contains the architecture only, hence other weights need another store.
 
@@ -74,11 +75,13 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ## C++ Integration Patterns
 
 - **Subprocess pattern** (CoreHD, EI, EGND, Decycler: to be ported): writes graph to temp file → invokes compiled binary → reads result from temp file. Compilation triggered on-the-fly via CMake (or `make` for legacy algorithms). Use `logging` module and `LogPipe` (never `print()`) for subprocess output. For temporary files, use `tempfile.NamedTemporaryFile` with `delete=False` (Windows compatibility) and ensure cleanup.
-- **Compiled core** (`src/core/`, nanobind): `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time) `lcc_threshold_dismantler` (whole sequence in one call), its version that removes the cycles first (CoreGDM), the greedy reinsertion, and the best attacks to small networks (bit sets). Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
+- **The core must not know any method.** Put in `src/core/` only what several methods use; everything else goes in the `native/` folder of the method.
+- **Compiled core** (`src/core/`): a static library whose public headers are in `src/core/include/ndbench/`. `Graph` (immutable adjacency), `Components` (LCC and SLCC while nodes are removed, one at a time), `GrowingComponents` (union-find, for the nodes that are added), `lcc_threshold_dismantler` (whole sequence in one call) and its version that removes the cycles first (CoreGDM), `tree_breaking_order`, and `python.hpp` with the helpers for the bindings. Python uses it through `common/core.py`; node IDs are the 0-based vertex indices, and filtered graphs are rejected.
 - **Dismantlers**: `threshold_dismantler` removes the nodes in the given order, `lcc_threshold_dismantler` skips those outside the LCC. The choice belongs to each method, as its authors defined it: do not change it to compare the methods. Both exist for orders known in advance (`common/static_dismantlers.py`) and computed step by step (`common/dismantlers.py`).
-- **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, listed in the root `CMakeLists.txt`. Requires extensive testing against the current results: behavior must not change (unless fixing bugs). Collective Influence is the model to follow: one file in `src/core/` that returns the order of removal, `removal_scores` in the interface, and tests with the output of the original program (see `tests/test_collective_influence.py`). Keep the license and the citation in the folder of the method.
+- **Migration target**: port the subprocess-based C++ algorithms to nanobind modules, one at a time, found by the root `CMakeLists.txt`, which does not have to be changed. Requires extensive testing against the current results: behavior must not change (unless fixing bugs). Collective Influence is the model to follow: `native/` has the algorithm, that returns the order of removal, and `module.cpp` with its bindings; the interface calls `removal_scores`; the previous code moves to `original/`, whose `ORIGINALS` lets `utils/compare_originals.py` compare the two. Do not port a method without that comparison on random and real networks. Keep the license and the citation in the folder of the method.
+- **Modules exchange C++ objects**: they are compiled with the domain `NDBENCH_DOMAIN`, a digest of the public headers. After changing a header all the modules must be compiled again, those in other repositories included: otherwise they raise a `TypeError`.
 - **Node indexing**: Python is 0-indexed; many C++ extensions use 1-indexed — watch for `+1`/`-1` at boundaries.
-- The root `CMakeLists.txt` compiles the core. The algorithms with a Makefile are still compiled at the first use.
+- The root `CMakeLists.txt` compiles the core and every `<method>/native/`. The algorithms with a Makefile are still compiled at the first use.
 - `graph-tool` integration: the libraries is written in C++ and exposes a Python interface via Boost.Python. For C++ extensions that use `graph-tool`, the recommended approach is to compile them as Boost.Python modules that can be imported directly in Python (like `libreinsertion_gt.so`), rather than using subprocesses. This allows direct manipulation of `graph_tool.Graph` objects without serialization overhead. If subprocesses are necessary (e.g., for legacy code), ensure that the graph is written to disk in a format that preserves all necessary properties (e.g., using `graph_tool.save_graph()`) and read back correctly.
 
 ## Known Issues & Workarounds
@@ -92,7 +95,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 ## Future Directions
 
 - **Bond percolation (edge dismantling)**: current framework supports site percolation (node removal) only. `edge_dismantling/` (CoreHS, eGDM, heuristics) is WIP for bond percolation support. `common/from_node_to_edge.py` provides the transformation decorator.
-- **C++ extension migration**: replace the subprocess-based C++ integrations with nanobind modules, eliminating temp-file I/O overhead. Requires per-algorithm regression tests against the subprocess version.
+- **C++ extension migration**: replace the remaining subprocess-based C++ integrations with a `native/` module, one method at a time. See "Migration target".
 - **FINDER modernization**: port from TensorFlow 1.15 to a supported framework.
 - **Legacy reinsertion cleanup**: the old per-algorithm `reinsertion/` folders (GDM, multiscale, vertex) and their `reinsert.py` wrappers are now dead code — all algorithms import from `greedy_reinsertion/`. These folders can be removed once confirmed unused.
 
@@ -117,6 +120,9 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 | Importer of the old results | `network_dismantling/utils/import_results.py` |
 | Graph loading | `network_dismantling/common/loaders.py`, `common/dataset_providers.py` |
 | Compiled core | `src/core/`, `network_dismantling/common/core.py` |
+| C++ of the methods | `network_dismantling/<method>/native/` |
+| Comparison with the original code | `network_dismantling/<method>/original/`, `utils/compare_originals.py` |
+| Method in another repository | `examples/external_method/` |
 | Greedy reinsertion (canonical) | `network_dismantling/greedy_reinsertion/` |
 | Reinsertion backward-compat shim | `network_dismantling/common/reinsertion/` |
 | Heuristics (auto-registered) | `network_dismantling/heuristics/python_interface.py` |

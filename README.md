@@ -438,6 +438,36 @@ def my_algorithm(network, depth, stop_condition, **kwargs):
 A reinsertion algorithm goes in a _reinsertion_interface.py_ file, with the `@reinsertion_method` decorator. It receives
 the removed nodes and returns those to put back. It can then be combined with every algorithm.
 
+If a part is in C++, put its sources in the _native/_ folder of the algorithm, with the Python bindings in
+_native/module.cpp_: they are compiled by `pixi run install-local` as the module `_native` of that folder. They can use the
+graph, the components and the dismantlers of the C++ library in _src/core/_, which does not have to be changed. See
+_network_dismantling/CI/_ for an example.
+
+### Algorithms in another repository
+
+An algorithm can also stay in its own package, with its own license and dependencies: once installed, it is found like
+the others. Its _pyproject.toml_ says which modules to import:
+
+```toml
+[project.entry-points."ndbench.methods"]
+my_algorithm = "my_package.python_interface"
+```
+
+C++ code is compiled there against the installed library, without compiling this package again. Start from
+[examples/external_method](examples/external_method).
+
+### Comparing with the original code
+
+The algorithms written again for this package must remove the same nodes as the code of their authors, in the same order.
+That code is kept in the _original/_ folder of the algorithm, and this script runs both:
+
+```bash
+# On 100 random networks, and on those in a folder. It never overwrites the output
+python -m network_dismantling.utils.compare_originals -H CollectiveInfluence -r 100 -l <DATASET_FOLDER(s)> -o <OUTPUT>.csv
+```
+
+The exit code is 1 if there is any difference.
+
 ## Result visualization
 
 ### Plotting

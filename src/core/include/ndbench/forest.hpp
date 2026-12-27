@@ -11,8 +11,12 @@ namespace ndbench {
 /// Order of removal that breaks a forest into components not larger than a target.
 ///
 /// The largest tree is always broken first, at its centroid: the node that leaves components not
-/// larger than half of the tree. From the tree breaker of Braunstein et al. (PNAS 2016,
-/// https://github.com/abraunst/decycler), with the same choices when several nodes are equally good.
+/// larger than half of the tree. Among equally large trees the first is the one with the lowest root,
+/// and a tree with two centroids is broken at the one closer to the root. The root is the node with the
+/// lowest index in the initial trees, then the neighbor of the node whose removal detached the tree.
+///
+/// The strategy is that of Braunstein et al. (PNAS 2016), and the nodes are those that their program
+/// chooses, ties included. The implementation is not theirs.
 ///
 /// @param is_removed Nodes that are not in the forest.
 /// @param max_component_size The target.

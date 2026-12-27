@@ -2,7 +2,6 @@
 
 The reference recomputes all the connected components after each removal, with graph-tool.
 """
-import heapq
 
 import numpy as np
 import pytest
@@ -162,40 +161,36 @@ def reference_two_core(network: Graph, stop_condition: int) -> list[tuple[int, i
 
 
 def reference_tree_breaker(forest: Graph, stop_condition: int) -> list[int]:
-    """The tree breaker of https://github.com/abraunst/decycler, as it was in the review."""
+    """The definition in ``ndbench/forest.hpp``, where each tree is measured from scratch."""
     neighbors = {int(v): forest.get_all_neighbors(v).tolist() for v in forest.vertices()}
-    present = {node for node in neighbors if neighbors[node]}
-    size = {}
+    removed = set()
 
-    def measure(node: int, parent: int | None) -> int:
-        assert node not in size
-        size[node] = 1 + sum(measure(k, node) for k in neighbors[node] if k != parent)
-        return size[node]
+    def reach(root: int, *excluded: int) -> list[int]:
+        """The nodes that can be reached from a node, that comes first."""
+        reached = [root]
+        for node in reached:
+            reached += [k for k in neighbors[node] if k not in removed and k not in reached and k not in excluded]
+        return reached
 
-    trees = [(-measure(node, None), node) for node in sorted(present) if node not in size]
-    heapq.heapify(trees)
+    def is_centroid(node: int, tree: list[int]) -> bool:
+        branches = [reach(k, node) for k in neighbors[node] if k not in removed]
+        return all(2 * len(branch) <= len(tree) for branch in branches)
+
+    trees = []  # The first node of each one is its root, and the others follow by distance
+    for node in sorted(neighbors):
+        if not any(node in tree for tree in trees):
+            trees.append(reach(node))
 
     order = []
     while trees:
-        tree_size, node = heapq.heappop(trees)
-        tree_size = -tree_size
-        sender = None
-        while True:
-            branches = [(size[k], k) for k in neighbors[node] if k != sender and k in present]
-            if not branches:
-                break
-            branch_size, largest = max(branches)
-            if branch_size <= tree_size / 2:
-                for k in neighbors[node]:
-                    if size[k] > 1 and k in present:
-                        heapq.heappush(trees, (-size[k], k))
-                present.remove(node)
-                order.append(node)
-                if tree_size <= stop_condition:
-                    return order
-                break
-            size[node] = 1 + sum(size[k] for k in neighbors[node] if k != largest and k in present)
-            sender, node = node, largest
+        largest = min(trees, key=lambda tree: (-len(tree), tree[0]))
+        if len(largest) <= stop_condition:
+            break
+        centroid = next(node for node in largest if is_centroid(node, largest))
+        removed.add(centroid)
+        order.append(centroid)
+        trees.remove(largest)
+        trees += [reach(k) for k in neighbors[centroid] if k not in removed]
     return order
 
 

@@ -1,114 +1,119 @@
 // Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
 #include <ndbench/forest.hpp>
 
-#include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <queue>
 #include <stdexcept>
-#include <utility>
+#include <tuple>
 
 namespace ndbench {
 
 namespace {
 
-constexpr Node no_node = -1;
+struct Tree {
+    std::int64_t size;
+    Node root;
 
+    /// In a priority queue the largest tree comes first, then the one with the lowest root.
+    bool operator<(const Tree& other) const {
+        return std::tie(size, other.root) < std::tie(other.size, root);
+    }
+};
+
+/// Centroid decomposition. Each tree is visited again before it is broken: its parts have at most half of
+/// its nodes, hence a node is visited a number of times that is logarithmic in the size of its tree.
 class TreeBreaker {
 public:
-    TreeBreaker(const Graph& graph, const std::vector<bool>& is_removed)
-        : graph_(graph), is_removed_(is_removed), subtree_size_(graph.num_nodes(), 0) {
-        for (std::size_t node = 0; node < subtree_size_.size(); ++node) {
-            if (!is_removed_[node] && subtree_size_[node] == 0) {
-                measure_tree(static_cast<Node>(node));
-                push(static_cast<Node>(node));
-            }
+    TreeBreaker(const Graph& graph, const std::vector<bool>& is_removed, std::int64_t max_component_size)
+        : graph_(graph),
+          is_removed_(is_removed),
+          max_component_size_(max_component_size),
+          last_visit_(graph.num_nodes(), 0) {
+        for (std::size_t node = 0; node < graph.num_nodes(); ++node) {
+            if (is_removed_[node] || last_visit_[node] != 0) continue;
+            visit(static_cast<Node>(node));
+            add_tree(static_cast<Node>(node), static_cast<std::int64_t>(visited_.size()));
         }
     }
 
-    std::vector<std::int64_t> run(std::int64_t max_component_size) {
+    std::vector<std::int64_t> run() {
         std::vector<std::int64_t> order;
-        while (!trees_.empty() && -trees_.top().first > max_component_size) {
-            const auto node = find_centroid(trees_.top().second, -trees_.top().first);
+        while (!trees_.empty()) {
+            const Node root = trees_.top().root;
             trees_.pop();
-
-            is_removed_[node] = true;
-            order.push_back(node);
-            for (const auto neighbor : graph_.neighbors(node)) {
-                if (!is_removed_[neighbor]) {
-                    push(neighbor);
-                }
-            }
+            visit(root);
+            const Node centroid = split();
+            is_removed_[centroid] = true;
+            order.push_back(centroid);
         }
 
         for (std::size_t node = 0; node < is_removed_.size(); ++node) {
-            if (!is_removed_[node]) {
-                order.push_back(static_cast<std::int64_t>(node));
-            }
+            if (!is_removed_[node]) order.push_back(static_cast<std::int64_t>(node));
         }
         return order;
     }
 
 private:
-    void push(Node node) { trees_.emplace(-subtree_size_[node], node); }
+    struct Visited {
+        Node node;
+        std::size_t parent;  // Its position in `visited_`. The root is its own parent
+        std::int64_t subtree_size;
+    };
 
-    /// Compute the size of the subtrees of the tree with this root. No recursion: trees are deep.
-    void measure_tree(Node root) {
-        std::vector<std::pair<Node, Node>> visit{{root, no_node}};  // With their parents
-        subtree_size_[root] = 1;
-        for (std::size_t i = 0; i < visit.size(); ++i) {
-            const auto [node, parent] = visit[i];
-            bool skipped_parent = false;
-            for (const auto neighbor : graph_.neighbors(node)) {
-                if (is_removed_[neighbor]) {
-                    continue;
-                }
-                if (neighbor == parent && !skipped_parent) {
-                    skipped_parent = true;
-                    continue;
-                }
-                if (subtree_size_[neighbor] != 0) {
-                    throw std::invalid_argument("the network is not a forest");
-                }
-                subtree_size_[neighbor] = 1;
-                visit.emplace_back(neighbor, node);
+    void add_tree(Node root, std::int64_t size) {
+        if (size > max_component_size_) trees_.push({size, root});
+    }
+
+    /// List the nodes of a tree by their distance from the root.
+    void visit(Node root) {
+        ++num_visits_;
+        visited_.assign(1, {root, 0, 1});
+        last_visit_[root] = num_visits_;
+        std::size_t num_arcs = 0;
+        for (std::size_t i = 0; i < visited_.size(); ++i) {
+            for (const Node neighbor : graph_.neighbors(visited_[i].node)) {
+                if (is_removed_[neighbor]) continue;
+                ++num_arcs;
+                if (last_visit_[neighbor] == num_visits_) continue;
+                last_visit_[neighbor] = num_visits_;
+                visited_.push_back({neighbor, i, 1});
             }
         }
-        for (auto i = visit.size(); i-- > 1;) {
-            const auto [node, parent] = visit[i];
-            subtree_size_[parent] += subtree_size_[node];
+        // Every edge is seen from both its ends
+        if (num_arcs != 2 * (visited_.size() - 1)) {
+            throw std::invalid_argument("the network is not a forest");
         }
     }
 
-    /// Move the root of the tree to its centroid, and return it.
-    Node find_centroid(Node root, std::int64_t tree_size) {
-        auto node = root;
-        auto previous = no_node;
-        while (true) {
-            auto largest = std::pair{std::int64_t{0}, no_node};
-            for (const auto neighbor : graph_.neighbors(node)) {
-                if (neighbor != previous && !is_removed_[neighbor]) {
-                    largest = std::max(largest, std::pair{subtree_size_[neighbor], neighbor});
-                }
-            }
-            if (2 * largest.first <= tree_size) {
-                return node;
-            }
-
-            // The subtree of the node, seen from the next root, has all but that branch
-            subtree_size_[node] = tree_size - largest.first;
-            previous = node;
-            node = largest.second;
+    /// Find the centroid of the visited tree, and add the trees that its removal leaves.
+    Node split() {
+        // The subtrees with more than half of the nodes contain one another, and the smallest is that of the
+        // centroid. It is the first to be found from the farthest nodes: the children come before the parents
+        const auto tree_size = static_cast<std::int64_t>(visited_.size());
+        std::size_t position = visited_.size() - 1;
+        while (2 * visited_[position].subtree_size <= tree_size) {
+            visited_[visited_[position].parent].subtree_size += visited_[position].subtree_size;
+            --position;
         }
+
+        const Visited& centroid = visited_[position];
+        if (position != 0) {
+            add_tree(visited_[centroid.parent].node, tree_size - centroid.subtree_size);
+        }
+        for (std::size_t i = position + 1; i < visited_.size() && visited_[i].parent <= position; ++i) {
+            if (visited_[i].parent == position) add_tree(visited_[i].node, visited_[i].subtree_size);
+        }
+        return centroid.node;
     }
 
     const Graph& graph_;
     std::vector<bool> is_removed_;
-    // Seen from the root of the tree, that is the node in `trees_`
-    std::vector<std::int64_t> subtree_size_;
-    /// Negative size and root of every tree. The largest comes first, then the lowest root.
-    using Tree = std::pair<std::int64_t, Node>;
-    std::priority_queue<Tree, std::vector<Tree>, std::greater<>> trees_;
+    std::int64_t max_component_size_;
+    std::priority_queue<Tree> trees_;  // Those that are too large
+
+    std::vector<Visited> visited_;  // In the last visit
+    std::vector<std::int64_t> last_visit_;  // Of each node
+    std::int64_t num_visits_ = 0;
 };
 
 }  // namespace
@@ -116,7 +121,7 @@ private:
 std::vector<std::int64_t> tree_breaking_order(const Graph& graph,
                                               const std::vector<bool>& is_removed,
                                               std::int64_t max_component_size) {
-    return TreeBreaker(graph, is_removed).run(max_component_size);
+    return TreeBreaker(graph, is_removed, max_component_size).run();
 }
 
 }  // namespace ndbench

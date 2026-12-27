@@ -53,6 +53,11 @@
 - Collective Influence (CI) is a compiled module, and no longer a separate program that is built at every run. The removals are the same as those of the original C code, ties included.
 - It is faster, most of all with large `l`: only the nodes within `l / 2` of the removed one are visited again.
 
+## CoreHD
+
+- CoreHD is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included. The only exception is when that one does not count some nodes while putting them back: it is rare, and the number of removals changes slightly.
+- The nodes are removed in the order chosen by the algorithm, as in the function of the authors that measures the effect of the attack. Before, they were sorted by index, as in the output file of their program: the number of removals does not change, the AUC does.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.

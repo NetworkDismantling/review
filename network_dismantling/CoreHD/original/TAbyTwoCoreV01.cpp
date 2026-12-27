@@ -614,10 +614,12 @@ void FVS::ComponentRefinement(int Sthreshold, string &outfile) {
     ofstream pfile(outfile.c_str());
     pfile << "Targets  " << num_empty << endl
           << endl;
-    v_ptr = &Vertex[1];
-    for (int v = 1; v <= VertexNumber; ++v, ++v_ptr)
-        if (!v_ptr->occupied)
-            pfile << v_ptr->index << endl;
+    // In reverse order of deletion, as in AttackEffect(), instead of by index
+    while (!Targets.empty()) {
+        if (!Vertex[Targets.top()].occupied)
+            pfile << Targets.top() << endl;
+        Targets.pop();
+    }
     pfile.close();
 }
 

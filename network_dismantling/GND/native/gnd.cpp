@@ -171,8 +171,7 @@ double num_iterations(const Subgraph& graph) {
 
 /// Approximate the second eigenvector of the Laplacian, by power iteration.
 std::vector<double> second_eigenvector(const Subgraph& graph) {
-    // The default engine of GCC, made explicit: the one of the authors depends on the compiler
-    std::minstd_rand0 engine(1);
+    std::mt19937 engine;  // With the default seed, as in the code of the authors
     std::vector<double> vector = random_vector(graph.nodes.size(), engine);
     std::vector<double> product(vector.size());
     const std::int64_t shift = max_degree(graph);

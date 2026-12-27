@@ -4,8 +4,8 @@ It is not used to dismantle the networks: see :mod:`network_dismantling.utils.co
 
 ``GND.cpp`` is by Xiao-Long Ren, Niels Gleinig, Dirk Helbing and Nino Antulov-Fantulin, with some changes:
 files and parameters are arguments, some functions are faster, and the program stops when it cannot split a
-component. The random engine is the default one of GCC, whatever the compiler: the authors obtained the
-results of their paper with ``std::mt19937``, the default of Visual Studio.
+component. The random engine is ``std::mt19937``, as in the current version of the authors: they say that it is
+needed to reproduce the results of their paper.
 """
 import logging
 import sys

@@ -14,7 +14,6 @@ namespace params {
     extern string FILE_ID;                  // output the id of the removed nodes in order
     extern unsigned int TARGET_SIZE;        // If the gcc size is smaller than TARGET_SIZE, the dismantling will stop. Default value can be 0.01*NODE_NUM  OR  1000
     extern int REMOVE_STRATEGY;             // 1: weighted method: powerIterationB(); vertex_cover_2() -- remove the node with smaller degree first
-    extern int SEED;                    // random seed (__s default value was 1. Made it explicit)
 }
 
 using Matrix = vector<vector<unsigned int> *>*;

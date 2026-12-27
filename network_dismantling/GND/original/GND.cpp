@@ -46,7 +46,6 @@ namespace params {
     string FILE_ID;                  // output the id of the removed nodes in order
     unsigned int TARGET_SIZE;        // If the gcc size is smaller than TARGET_SIZE, the dismantling will stop. Default value can be 0.01*NODE_NUM  OR  1000
     int REMOVE_STRATEGY;             // 1: weighted method: powerIterationB(); vertex_cover_2() -- remove the node with smaller degree first
-    int SEED = 1;                    // random seed (__s default value was 1. Made it explicit)
 }
 
 using namespace params;
@@ -234,7 +233,7 @@ vector<unsigned int> get_gcc(const Matrix adj) {
 
 // return eigenvector
 vector<double> power_iteration(const Matrix adj) {
-    std::minstd_rand0 generator(SEED); // The default engine of GCC, made explicit
+    std::mt19937 generator; // As in the current version of the authors
     std::uniform_real_distribution<double> distribution(-1.0, 1.0);
 
     srand(time(nullptr));
@@ -269,7 +268,7 @@ vector<double> power_iteration(const Matrix adj) {
 
 // return eigenvector B = WA+AW-A
 vector<double> power_iterationB(const Matrix adj) {
-    std::minstd_rand0 generator(SEED); // The default engine of GCC, made explicit
+    std::mt19937 generator; // As in the current version of the authors
     std::uniform_real_distribution distribution(-1.0, 1.0);
 
     const unsigned int n = adj->size();

@@ -6,7 +6,7 @@ from parse import compile
 
 from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
-from network_dismantling.registry import Variant
+from network_dismantling.registry import Parameter, Variant
 
 targets_num_expression = compile("Vaccinated nodes {num:d}")
 
@@ -102,7 +102,7 @@ def explosive_immunization_scores(
     name="Explosive Immunization",
     short_name="EI",
     source="https://github.com/pclus/explosive-immunization/",
-    parameters={"sigma": [1, 2], "candidates": [1000]},
+    parameters={"sigma": Parameter([1, 2], choices=[1, 2]), "candidates": Parameter([1000], minimum=1)},
     variants=[
         Variant(
             f"EI_s{sigma}",

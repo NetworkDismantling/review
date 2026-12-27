@@ -1,3 +1,5 @@
+import sys
+
 from graph_tool import Graph
 
 from network_dismantling import dismantler_wrapper
@@ -9,7 +11,7 @@ from network_dismantling.multiscale_entanglement.entanglement_functions import (
     beta_small,
     entanglement,
 )
-from network_dismantling.registry import Variant
+from network_dismantling.registry import Parameter, Variant
 
 
 def _scale_variants(scale: str, symbol: str, beta: float, plot_color: str) -> list[Variant]:
@@ -39,7 +41,8 @@ def _scale_variants(scale: str, symbol: str, beta: float, plot_color: str) -> li
 @dismantling_method(
     name="Network Entanglement",
     short_name="NE",
-    parameters={"beta": [beta_small, beta_mid, beta_large]},
+    # Its logarithm is used: 0 is not valid
+    parameters={"beta": Parameter([beta_small, beta_mid, beta_large], minimum=sys.float_info.min, maximum=1)},
     variants=[
         *_scale_variants("small", "s", beta_small, "#ebae07"),
         *_scale_variants("mid", "m", beta_mid, "#34e8eb"),

@@ -25,15 +25,14 @@ from network_dismantling.GDM.model_files import default_models, find_models
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler
 from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
-from network_dismantling.registry import Variant
+from network_dismantling.registry import Parameter, Variant
 
 # Shared with CoreGDM. Every model is run, and the result is the best one for each network
 grid_info = dict(
     method_type="ml_based",
     dynamic=False,
     lcc_only=True,
-    parameters={"model": default_models()},
-    choices={"model": list(find_models())},
+    parameters={"model": Parameter(default_models(), choices=list(find_models()))},
     best_of="model",
     required_imports=["torch", "torch_geometric"],
 )

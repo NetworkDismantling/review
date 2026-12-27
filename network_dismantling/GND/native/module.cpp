@@ -17,11 +17,11 @@ NB_MODULE(_native, m) {
 
     m.def(
         "gnd",
-        [](const ndbench::Graph& graph, std::int64_t max_component_size) {
+        [](const ndbench::Graph& graph, std::int64_t max_component_size, std::uint32_t seed) {
             return ndbench::to_numpy(ndbench::without_gil(
-                [&] { return ndbench::gnd(graph, max_component_size); }));
+                [&] { return ndbench::gnd(graph, max_component_size, seed); }));
         },
-        "graph"_a, "max_component_size"_a,
+        "graph"_a, "max_component_size"_a, "seed"_a,
         "Generalized Network Dismantling of Ren et al., with unit costs and without reinsertion.\n\n"
         "Return the nodes to remove, in order.");
 

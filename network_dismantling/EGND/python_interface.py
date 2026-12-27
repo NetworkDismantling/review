@@ -10,6 +10,7 @@ from network_dismantling.common.core import to_core_graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.reinsertion import removal_scores
 from network_dismantling.GND._native import ensemble_gnd_run, ensemble_seeds
+from network_dismantling.registry import Parameter
 
 
 @dismantling_method(
@@ -17,11 +18,12 @@ from network_dismantling.GND._native import ensemble_gnd_run, ensemble_seeds
     short_name="EGND",
     plot_color="#ffbb78",
     source="https://github.com/renxiaolong/2019-Ensemble-approach-for-generalized-network-dismantling",
+    parameters={"runs": Parameter([1000], minimum=1)},
 )
 @dismantler_wrapper
 def EGND(network: Graph,
+         runs: int,
          stop_condition: int,
-         runs: int = 1000,
          logger: logging.Logger = logging.getLogger("dummy"),
          **kwargs) -> np.ndarray:
     """Ensemble GND, with unit costs: run GND from many initial vectors, and keep the shortest removal.
@@ -31,8 +33,8 @@ def EGND(network: Graph,
 
     Args:
         network: The network.
-        stop_condition: Target size of the LCC.
         runs: Number of runs. They use all the available processors.
+        stop_condition: Target size of the LCC.
         logger: Logger instance.
 
     Returns:

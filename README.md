@@ -384,9 +384,13 @@ separate result. Values are chosen after the name of the algorithm, and a reinse
 ... -H CollectiveInfluence
 # Only with l = 2 and 4: values that are not declared are accepted too
 ... -H CollectiveInfluence:l=2,4
+# GND with other random seeds. By default, that of its authors
+... -H GND:seed=1,2,3
 # GND followed by a reinsertion. GND is also run, if its result is not available yet
 ... -H GND+smallest_lcc:ties=last_removed:order=original
 ```
+
+Names, types and values are checked before anything is run: `CollectiveInfluence:l=-1` is an error.
 
 All the reinsertions have three parameters:
 
@@ -435,6 +439,14 @@ from network_dismantling._sorters import dismantling_method
 @dismantler_wrapper
 def my_algorithm(network, depth, stop_condition, **kwargs):
     ...
+```
+
+The values given on the command line must have the same type. Use `Parameter` to accept only some of them:
+
+```python
+from network_dismantling.registry import Parameter
+
+parameters={"depth": Parameter([1, 2, 3], minimum=1), "mode": Parameter(["fast"], choices=["fast", "exact"])}
 ```
 
 If a reinsertion is part of the algorithm, declare it with `reinsertion`. If some combinations are often used, give them a

@@ -181,5 +181,5 @@ def test_the_command_line_runs_the_method_and_then_the_reinsertion(network_path,
     assert result.returncode == 0, result.stderr
     assert "Cite Smallest Component Reinsertion" in result.stderr + result.stdout
     assert read_run_frame(store.path)["heuristic"].tolist() == [
-        "degree", "degree+smallest_component:order=degree:target=threshold:ties=index",
+        "degree", "degree+smallest_component:order=degree:ties=index",
     ]

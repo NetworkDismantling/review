@@ -46,6 +46,7 @@ namespace params {
     string FILE_ID;                  // output the id of the removed nodes in order
     unsigned int TARGET_SIZE;        // If the gcc size is smaller than TARGET_SIZE, the dismantling will stop. Default value can be 0.01*NODE_NUM  OR  1000
     int REMOVE_STRATEGY;             // 1: weighted method: powerIterationB(); vertex_cover_2() -- remove the node with smaller degree first
+    unsigned int SEED = 5489;        // random seed: this is the default one of std::mt19937
 }
 
 using namespace params;
@@ -233,7 +234,7 @@ vector<unsigned int> get_gcc(const Matrix adj) {
 
 // return eigenvector
 vector<double> power_iteration(const Matrix adj) {
-    std::mt19937 generator; // As in the current version of the authors
+    std::mt19937 generator(SEED); // As in the current version of the authors
     std::uniform_real_distribution<double> distribution(-1.0, 1.0);
 
     srand(time(nullptr));
@@ -268,7 +269,7 @@ vector<double> power_iteration(const Matrix adj) {
 
 // return eigenvector B = WA+AW-A
 vector<double> power_iterationB(const Matrix adj) {
-    std::mt19937 generator; // As in the current version of the authors
+    std::mt19937 generator(SEED); // As in the current version of the authors
     std::uniform_real_distribution distribution(-1.0, 1.0);
 
     const unsigned int n = adj->size();
@@ -552,7 +553,7 @@ po::variables_map parse_command_line(int ac, char **av) {
             //            ("OutFile,OF", po::value(&FILE_OUTPUT), "File containing the network")
             ("NodeNum,N", po::value(&NODE_NUM), "Number of vertices of the network")
             ("TargetSize,t", po::value(&TARGET_SIZE), "Target component size")
-            //            ("seed,s", po::value(&rdseed)->default_value(rdseed), "Pseudo-random number generator seed")
+            ("Seed", po::value(&SEED), "Pseudo-random number generator seed")
             ("RemoveStrategy,RS", po::value(&REMOVE_STRATEGY), "Removal strategy");
 
     po::variables_map vm;

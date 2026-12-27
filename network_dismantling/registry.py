@@ -21,7 +21,7 @@ A *method* is a registered function. A *variant* is what is actually run and sto
 value of its parameters and, optionally, a reinsertion method with its own parameters. Variants are
 written as text on the command line and in the results::
 
-    GND                                     no parameters
+    degree                                  no parameters
     CollectiveInfluence:l=2                 one value
     CollectiveInfluence:l=1,2               two variants
     CollectiveInfluence                     one variant for each value of the declared grid
@@ -30,12 +30,15 @@ written as text on the command line and in the results::
     CoreGDM                                 with the reinsertion that is part of the method, if any
     CoreGDM+none                            without it
 
+The values are checked when the text is read, see `Parameter`.
+
 A parameter may only be there to be tuned on each network, as the trained model of GDM. Every value is
 run and stored, but the result of the method is the best one: ``GDM`` is then a single variant, whose
 runs are those of its `MethodVariant.candidates`, e.g. ``GDM:model=...``.
 """
 import inspect
 import logging
+import math
 import re
 from dataclasses import dataclass, field, replace
 from itertools import product
@@ -52,7 +55,7 @@ from network_dismantling.common.static_dismantlers import lcc_threshold_dismantl
 _logger = logging.getLogger(__name__)
 
 ParameterValue = Union[bool, int, float, str]
-ParameterGrid = Mapping[str, Sequence[ParameterValue]]
+_TYPE_NAMES = {bool: "true or false", int: "an integer", float: "a decimal number", str: "a string"}
 
 # Arguments that every method receives
 _RESERVED_NAMES = {
@@ -68,45 +71,117 @@ _STRING_PATTERN = re.compile(r"[\w.\-]+")
 _REINSERTION_SEPARATOR = re.compile(r"\+(?=[A-Za-z_])")
 
 
-def _checked_grid(function: Callable, parameters: Optional[ParameterGrid]) -> Dict[str, Tuple[ParameterValue, ...]]:
-    """Validate the grid of a method when it is registered, and not when it is run."""
+@dataclass(frozen=True)
+class Parameter:
+    """An argument of a method that can be chosen, with the values that it accepts.
+
+    Attributes:
+        values: Default values. All of them are run, unless some are selected. They set the type.
+        choices: Values accepted. By default, a string must be one of ``values``.
+        minimum: Lowest number accepted.
+        maximum: Highest number accepted.
+
+    Raises:
+        ValueError: If the description is not valid.
+    """
+
+    values: Sequence[ParameterValue]
+    choices: Optional[Sequence[ParameterValue]] = None
+    minimum: Union[int, float, None] = None
+    maximum: Union[int, float, None] = None
+
+    def __post_init__(self):
+        for attribute in ("values", "choices"):
+            values = getattr(self, attribute)
+            if values is None:
+                continue
+            if isinstance(values, str) or len(values) == 0:
+                raise ValueError(f"the {attribute} must be a non-empty list")
+            object.__setattr__(self, attribute, tuple(values))
+
+        for value in (*self.values, *(self.choices or ())):
+            if not isinstance(value, (bool, int, float, str)):
+                raise ValueError(f"the value {value!r} is not a number or a string")
+            if isinstance(value, str) and not _STRING_PATTERN.fullmatch(value):
+                raise ValueError(f"the value {value!r} has invalid characters")
+            if type(value) is not self.type:
+                raise ValueError("the values have different types")
+        if self.type in (bool, str) and (self.minimum, self.maximum) != (None, None):
+            raise ValueError("only numbers can have a minimum and a maximum")
+
+        if self.choices is None and self.type is str:
+            object.__setattr__(self, "choices", self.values)
+        for value in self.values:
+            self.check(value)
+
+    @property
+    def type(self) -> type:
+        return type(self.values[0])
+
+    def parse(self, text: str) -> ParameterValue:
+        """Convert a text to a value.
+
+        Raises:
+            ValueError: If it is not one of the values accepted.
+        """
+        if self.type is bool:
+            if text.lower() not in {"true", "false"}:
+                raise ValueError(f"'{text}' is not true or false")
+            return text.lower() == "true"
+
+        try:
+            value = self.type(text)
+        except ValueError:
+            raise ValueError(f"'{text}' is not {_TYPE_NAMES[self.type]}") from None
+        self.check(value)
+
+        return value
+
+    def check(self, value: ParameterValue) -> None:
+        """Check a value.
+
+        Raises:
+            ValueError: If it is not one of the values accepted. The type must be the same, because 1
+                and 1.0 would be two different runs.
+        """
+        if type(value) is not self.type:
+            raise ValueError(f"{value!r} is not {_TYPE_NAMES[self.type]}")
+        if self.choices is not None and value not in self.choices:
+            listed = ", ".join(_format_value(choice) for choice in self.choices[:10])
+            if len(self.choices) > 10:
+                listed += f", ... ({len(self.choices)} values)"
+            raise ValueError(f"'{_format_value(value)}' is not one of: {listed}")
+        if self.type is float and not math.isfinite(value):
+            raise ValueError(f"{value} is not a finite number")
+        if self.minimum is not None and value < self.minimum:
+            raise ValueError(f"{value} is less than {self.minimum}")
+        if self.maximum is not None and value > self.maximum:
+            raise ValueError(f"{value} is greater than {self.maximum}")
+
+
+ParameterGrid = Mapping[str, Union[Parameter, Sequence[ParameterValue]]]
+
+
+def _checked_grid(function: Callable, parameters: Optional[ParameterGrid]) -> Dict[str, Parameter]:
+    """Validate the parameters of a method when it is registered, and not when it is run."""
     arguments = inspect.signature(function).parameters
     grid = {}
-    for name, values in (parameters or {}).items():
+    for name, parameter in (parameters or {}).items():
         if name in _RESERVED_NAMES:
             raise ValueError(f"{function.__name__}: '{name}' cannot be the name of a parameter")
         if name not in arguments:
             # Otherwise it would end up in **kwargs, and be ignored
             raise ValueError(f"{function.__name__} has no argument '{name}'")
-        if isinstance(values, str) or len(values) == 0:
-            raise ValueError(f"{function.__name__}: the values of '{name}' must be a non-empty list")
-        for value in values:
-            if not isinstance(value, (bool, int, float, str)):
-                raise ValueError(f"{function.__name__}: the value {value!r} of '{name}' is not a number or a string")
-            if isinstance(value, str) and not _STRING_PATTERN.fullmatch(value):
-                raise ValueError(f"{function.__name__}: the value {value!r} of '{name}' has invalid characters")
-        if len({type(value) for value in values}) > 1:
-            raise ValueError(f"{function.__name__}: the values of '{name}' have different types")
-        grid[name] = tuple(values)
+        try:
+            grid[name] = parameter if isinstance(parameter, Parameter) else Parameter(parameter)
+        except ValueError as e:
+            raise ValueError(f"{function.__name__}, parameter '{name}': {e}") from None
 
     return grid
 
 
 def _format_value(value: ParameterValue) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
-
-
-def _parse_value(text: str, declared: ParameterValue, choices: Sequence[str]) -> ParameterValue:
-    """Convert the text to the type of a declared value. If it is a string, it must be one of the choices."""
-    if isinstance(declared, bool):
-        if text.lower() not in {"true", "false"}:
-            raise ValueError(f"'{text}' is not true or false")
-        return text.lower() == "true"
-    if isinstance(declared, str) and text not in choices:
-        listed = ", ".join(choices[:10]) + (f", ... ({len(choices)} values)" if len(choices) > 10 else "")
-        raise ValueError(f"'{text}' is not one of: {listed}")
-
-    return type(declared)(text)
 
 
 def format_key(name: str, parameters: Mapping[str, ParameterValue]) -> str:
@@ -123,10 +198,8 @@ class _Method:
 
     key: str
     function: Callable
-    # Default values of the parameters. All their combinations are run, unless some are selected
-    parameters: Dict[str, Tuple[ParameterValue, ...]]
-    # Values accepted by the parameters that are strings
-    choices: Dict[str, Tuple[str, ...]]
+    # All the combinations of their default values are run, unless some are selected
+    parameters: Dict[str, Parameter]
 
     name: str
     short_name: str
@@ -147,7 +220,6 @@ class _Method:
             key: Optional[str] = None,
             name: Optional[str] = None,
             parameters: Optional[ParameterGrid] = None,
-            choices: Optional[Mapping[str, Sequence[str]]] = None,
             **metadata,
     ):
         if not isinstance(short_name, str):
@@ -158,13 +230,6 @@ class _Method:
         self.name = name or self.key
         self.short_name = short_name
         self.parameters = _checked_grid(function, parameters)
-        self.choices = {name: values for name, values in self.parameters.items() if isinstance(values[0], str)}
-        for name, values in (choices or {}).items():
-            if name not in self.choices:
-                raise ValueError(f"{self.key} has no parameter '{name}' whose values are strings")
-            if not set(self.choices[name]) <= set(values):
-                raise ValueError(f"{self.key}: some values of '{name}' are not among its choices")
-            self.choices[name] = tuple(values)
 
         for attribute, value in metadata.items():
             if not hasattr(type(self), attribute):
@@ -195,21 +260,20 @@ class ReinsertionMethod(_Method):
     - ``target``: see :data:`REINSERTION_TARGETS`. Only the first is tried by default.
 
     The arguments are those of :class:`DismantlingMethod` that describe a function: ``short_name``,
-    ``key``, ``name``, ``parameters``, ``choices``, ``description``, ``citation``, ``authors``, ``source``.
+    ``key``, ``name``, ``parameters``, ``description``, ``citation``, ``authors``, ``source``.
     """
 
     def __init__(self, function: Callable, short_name: str, **kwargs):
         super().__init__(function, short_name, **kwargs)
         if self.key == NO_REINSERTION:
             raise ValueError(f"'{NO_REINSERTION}' cannot be the name of a reinsertion method")
-        for name, values, choices in [
-            ("order", REMOVAL_ORDERS, REMOVAL_ORDERS),
-            ("target", REINSERTION_TARGETS[:1], REINSERTION_TARGETS),
-        ]:
+        for name, parameter in {
+            "order": Parameter(REMOVAL_ORDERS),
+            "target": Parameter(REINSERTION_TARGETS[:1], choices=REINSERTION_TARGETS),
+        }.items():
             if name in self.parameters:
                 raise ValueError(f"{self.key}: '{name}' is already a parameter of every reinsertion method")
-            self.parameters[name] = values
-            self.choices[name] = choices
+            self.parameters[name] = parameter
 
     def variant(self, **parameters: ParameterValue) -> "ReinsertionVariant":
         """Return this method with a value for each of its parameters."""
@@ -261,6 +325,16 @@ def _check_parameters(method: _Method, parameters: Mapping[str, ParameterValue],
     if not declared - set(optional) <= set(parameters) <= declared:
         raise ValueError(f"{method.key} needs a value for: {', '.join(sorted(declared)) or 'nothing'}. "
                          f"Got: {dict(parameters)}")
+    for name, value in parameters.items():
+        try:
+            method.parameters[name].check(value)
+        except ValueError as e:
+            raise ValueError(f"Wrong value for '{name}' of {method.key}: {e}") from None
+
+
+def _to_show(method: _Method, parameters: Mapping[str, ParameterValue]) -> Dict[str, ParameterValue]:
+    """Leave out the parameters whose only default value is the one chosen: the method is run like that."""
+    return {name: value for name, value in parameters.items() if method.parameters[name].values != (value,)}
 
 
 @dataclass(frozen=True)
@@ -318,8 +392,8 @@ class DismantlingMethod(_Method):
         name: Human-readable name.
         parameters: Arguments of the function to explore, with their values, e.g.
             ``{"l": [1, 2, 3]}``. Every combination is run and stored separately. Other values can be
-            chosen on the command line. Arguments that are not listed are not stored.
-        choices: Values accepted by the parameters that are strings. By default, those in ``parameters``.
+            chosen on the command line: use :class:`Parameter` to say which ones are accepted. Arguments
+            that are not listed are not stored.
         reinsertion: Reinsertion method, with its parameters, that is part of the algorithm. The run
             without it is also stored.
         variants: Names of the variants that are often used.
@@ -417,11 +491,12 @@ class MethodVariant:
             object.__setattr__(self, "plot_color", self.method.plot_color)
 
     def _default_label(self, attribute: str) -> str:
-        def with_values(label: str, parameters: Mapping[str, ParameterValue]) -> str:
-            values = ", ".join(f"{key}={_format_value(value)}" for key, value in parameters.items())
+        def with_values(method: _Method, parameters: Mapping[str, ParameterValue]) -> str:
+            label = getattr(method, attribute)
+            values = ", ".join(f"{key}={_format_value(value)}" for key, value in _to_show(method, parameters).items())
             return f"{label} ({values})" if values else label
 
-        label = with_values(getattr(self.method, attribute), self.parameters)
+        label = with_values(self.method, self.parameters)
         if self.reinsertion == self.method.reinsertion:
             return label
         if self.reinsertion is None:
@@ -429,7 +504,7 @@ class MethodVariant:
         if self.alias is not None:
             return f"{label} + Reinsertion" if attribute == "name" else f"{label} +R"
 
-        reinsertion = with_values(getattr(self.reinsertion.method, attribute), self.reinsertion.parameters)
+        reinsertion = with_values(self.reinsertion.method, self.reinsertion.parameters)
 
         return f"{label} + {reinsertion}" if attribute == "name" else f"{label} +{reinsertion}"
 
@@ -452,13 +527,18 @@ class MethodVariant:
 
     @property
     def short_key(self) -> str:
-        """Shortest text that selects the variant: its name, or the key without the default reinsertion."""
+        """Shortest text that selects the variant: its name, or the key without what is set by default."""
         if self.alias is not None:
             return self.alias
+        key = format_key(self.method.key, _to_show(self.method, self.parameters))
         if self.reinsertion == self.method.reinsertion:
-            return format_key(self.method.key, self.parameters)
+            return key
+        if self.reinsertion is None:
+            return f"{key}+{NO_REINSERTION}"
 
-        return self.key
+        reinsertion = self.reinsertion
+
+        return f"{key}+{format_key(reinsertion.method.key, _to_show(reinsertion.method, reinsertion.parameters))}"
 
     @property
     def candidates(self) -> List["MethodVariant"]:
@@ -475,7 +555,7 @@ class MethodVariant:
                 name=f"{self.name} ({parameter}={value})",
                 short_name=f"{self.short_name} ({parameter}={value})",
             )
-            for value in self.method.parameters[parameter]
+            for value in self.method.parameters[parameter].values
         ]
 
     @property
@@ -625,15 +705,12 @@ def _parse_method(text: str, methods: Mapping[str, _Method]) -> Tuple[_Method, L
             raise ValueError(f"{name} has no parameter '{parameter}'. "
                              f"Its parameters are: {', '.join(method.parameters) or 'none'}")
         try:
-            selected[parameter] = [
-                _parse_value(value, method.parameters[parameter][0], method.choices.get(parameter, ()))
-                for value in values.split(",")
-            ]
+            selected[parameter] = [method.parameters[parameter].parse(value) for value in values.split(",")]
         except ValueError as e:
             raise ValueError(f"Wrong value for '{parameter}' in '{text}': {e}") from None
 
     # Parameters that are not selected take all their declared values, but `best_of` is left open
-    grid = {**method.parameters, **selected}
+    grid = {**{name: parameter.values for name, parameter in method.parameters.items()}, **selected}
     best_of = getattr(method, "best_of", None)
     if best_of not in selected:
         grid.pop(best_of, None)

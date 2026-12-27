@@ -203,6 +203,8 @@ def test_the_order_after_a_reinsertion_is_recognised(folder, network, order):
 
     assert import_files(folder, path)["imported"] == 2
 
+    # With the seed of the old engine, and not that of the current one
+    assert set(stored(folder)["parameters"]) == {'{"seed":1}'}
     runs = stored(folder).set_index("reinsertion")
     key = f"smallest_component:order={order}:target=threshold:ties=index"
     assert runs.loc[key, "source_run_id"] == runs.loc[runs.index.isna(), "run_id"].item()

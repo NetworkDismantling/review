@@ -78,7 +78,7 @@ def make_run_id(
         reinsertion: Key of the reinsertion with its parameters, if any. See
             :attr:`network_dismantling.registry.MethodVariant.reinsertion_key`. The ID of a run
             without it does not depend on whether the reinsertion is part of the method.
-        seed: Random seed, if the method depends on it.
+        seed: Random seed, if the method depends on it and it is not one of its parameters.
     """
     identity = canonical_json({
         "network_hash": network_hash,

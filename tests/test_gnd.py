@@ -11,7 +11,7 @@ from network_dismantling.common.core import CoreGraph, to_core_graph
 from network_dismantling.common.removal import removal_node_ids
 from network_dismantling.EGND.python_interface import EGND
 from network_dismantling.GND._native import ensemble_gnd_run, ensemble_seeds, gnd
-from network_dismantling.GND.python_interface import GND
+from network_dismantling.GND.python_interface import AUTHORS_SEED, GND
 
 
 def make_large_network() -> CoreGraph:
@@ -43,7 +43,15 @@ def dismantle(method, network: Graph, stop_condition: int, **parameters) -> list
     10: [33, 0, 2, 1, 23, 31],
 }.items())
 def test_same_removals_as_the_original_code(stop_condition, removals):
-    assert dismantle(GND, collection["karate"], stop_condition) == removals
+    assert dismantle(GND, collection["karate"], stop_condition, seed=AUTHORS_SEED) == removals
+
+
+@pytest.mark.parametrize("seed, removals", {
+    0: [33, 0, 2, 1, 23, 31, 29, 32, 6],
+    3: [33, 0, 2, 1, 23, 31, 29, 15, 32, 5],
+}.items())
+def test_same_removals_as_the_original_code_with_other_seeds(seed, removals):
+    assert dismantle(GND, collection["karate"], 4, seed=seed) == removals
 
 
 @pytest.mark.parametrize("stop_condition, num_removals, expected_digest", [
@@ -51,7 +59,7 @@ def test_same_removals_as_the_original_code(stop_condition, removals):
     (300, 915, "59da44dacb37c641665f901d6b43de63958733a92aaf4722861636d974d6dc98"),
 ])
 def test_same_removals_in_a_large_network(stop_condition, num_removals, expected_digest):
-    removed = gnd(make_large_network(), stop_condition)
+    removed = gnd(make_large_network(), stop_condition, AUTHORS_SEED)
 
     assert len(removed) == num_removals
     assert digest(removed) == expected_digest
@@ -87,13 +95,13 @@ def test_a_component_that_cannot_be_split_is_an_error():
     star = CoreGraph(10, np.array([[0, leaf] for leaf in range(1, 10)]))
 
     with pytest.raises(RuntimeError, match="cannot split a component of 10 nodes"):
-        gnd(star, 1)
+        gnd(star, 1, AUTHORS_SEED)
 
 
 def test_nothing_to_remove():
     graph = CoreGraph(4, np.array([[0, 1], [2, 3]]))
 
-    assert gnd(graph, 2).tolist() == []
+    assert gnd(graph, 2, AUTHORS_SEED).tolist() == []
     assert ensemble_gnd_run(graph, 2, seed=1).tolist() == []
     with pytest.raises(ValueError, match="at least one run"):
         ensemble_seeds(0)

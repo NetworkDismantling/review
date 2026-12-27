@@ -8,7 +8,7 @@ from network_dismantling.CI._native import collective_influence
 from network_dismantling.common.core import to_core_graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.reinsertion import removal_scores
-from network_dismantling.registry import Variant
+from network_dismantling.registry import Parameter, Variant
 
 
 @dismantling_method(
@@ -16,7 +16,7 @@ from network_dismantling.registry import Variant
     short_name="CI",
     source="https://github.com/makselab/Collective-Influence",
     includes_reinsertion=True,
-    parameters={"l": [1, 2, 3]},
+    parameters={"l": Parameter([1, 2, 3], minimum=0)},
     variants=[
         Variant(
             f"CollectiveInfluenceL{l}",

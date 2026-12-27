@@ -170,8 +170,8 @@ double num_iterations(const Subgraph& graph) {
 }
 
 /// Approximate the second eigenvector of the Laplacian, by power iteration.
-std::vector<double> second_eigenvector(const Subgraph& graph) {
-    std::mt19937 engine;  // With the default seed, as in the code of the authors
+std::vector<double> second_eigenvector(const Subgraph& graph, std::uint32_t seed) {
+    std::mt19937 engine(seed);
     std::vector<double> vector = random_vector(graph.nodes.size(), engine);
     std::vector<double> product(vector.size());
     const std::int64_t shift = max_degree(graph);
@@ -278,9 +278,10 @@ std::vector<std::int64_t> dismantle(const Graph& graph, std::int64_t max_compone
 
 }  // namespace
 
-std::vector<std::int64_t> gnd(const Graph& graph, std::int64_t max_component_size) {
-    return dismantle(graph, max_component_size, [](const Subgraph& lcc) {
-        const std::vector<double> side = second_eigenvector(lcc);
+std::vector<std::int64_t> gnd(const Graph& graph, std::int64_t max_component_size,
+                              std::uint32_t seed) {
+    return dismantle(graph, max_component_size, [seed](const Subgraph& lcc) {
+        const std::vector<double> side = second_eigenvector(lcc, seed);
         return cover_cut(lcc, [&](Node a, Node b) { return side[a] * side[b] < 0; });
     });
 }

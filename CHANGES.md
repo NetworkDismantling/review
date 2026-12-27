@@ -34,7 +34,8 @@
 - The name of a method means the whole algorithm, as its authors made it. If the reinsertion is part of it, as in CoreGDM, `CoreGDM+none` leaves it out. The names of the variants are declared with the method.
 - The reinsertion was rewritten in C++, with three criteria: `smallest_component` (Braunstein et al., the one used so far), `fewest_components` (Morone et al.) and `smallest_lcc` (Mugisha and Zhou). It replaces five copies of the previous code.
 - The nodes put back are the same as before. In the +R methods that sort by degree (GND, Network Entanglement, Vertex Entanglement), nodes with the same degree are now sorted by index, while their order used to be arbitrary: the number of removals does not change, the AUC may slightly change. The degree counts the distinct neighbors.
-- An unknown method, parameter or value is reported before anything is run.
+- An unknown method, parameter or value is reported before anything is run. A method can also declare the range of its parameters, or the values that they accept.
+- A parameter with a single default value is not written in the names shown in plots and tables, unless another value is chosen. It is always stored.
 
 ## Modularity
 
@@ -63,6 +64,7 @@
 - Ensemble GND (EGND) uses the same module, with all the processors, and keeps the shortest removal of its 1000 runs, as intended by its authors. Before, it kept the last one.
 - The random engine of GND is `std::mt19937`, that its authors require to reproduce the results of their paper. Before, it was the default of the compiler, and the results on macOS were different from those on Linux. The number of removals of a network can change in both directions, with no difference on average.
 - If a component cannot be split, GND reports an error. Before, the target was reached by removing other nodes by index. It happens when the target is of a few nodes.
+- The seed of GND is a parameter, e.g. `-H GND:seed=1,2,3`, as well as the number of runs of EGND, e.g. `-H EGND:runs=100`. The old results of GND are imported as `GND:seed=1`: they used that seed, with the old random engine.
 
 ## Results of GDM and CoreGDM
 

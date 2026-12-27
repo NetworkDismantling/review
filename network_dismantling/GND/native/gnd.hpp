@@ -15,13 +15,14 @@ namespace ndbench {
 /// until the target is reached. The cover is always completed, even if the target is reached
 /// before.
 ///
-/// This function gives the same result as the code of the authors, ties included. The eigenvector
-/// starts from random values, always with the same seed.
+/// This function gives the same result as the code of the authors, ties included.
 ///
 /// @param max_component_size Target size of the largest component.
+/// @param seed Seed of the random values from which each eigenvector starts.
 /// @return The nodes to remove, in order.
 /// @throws std::runtime_error If a component cannot be split.
-std::vector<std::int64_t> gnd(const Graph& graph, std::int64_t max_component_size);
+std::vector<std::int64_t> gnd(const Graph& graph, std::int64_t max_component_size,
+                              std::uint32_t seed);
 
 /// A run of Ensemble GND (Ren and Antulov-Fantulin, Complex Networks 2019), with unit costs.
 ///

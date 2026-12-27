@@ -3,9 +3,9 @@
 It is not used to dismantle the networks: see :mod:`network_dismantling.utils.compare_originals`.
 
 ``GND.cpp`` is by Xiao-Long Ren, Niels Gleinig, Dirk Helbing and Nino Antulov-Fantulin, with some changes:
-files and parameters are arguments, some functions are faster, and the program stops when it cannot split a
-component. The random engine is ``std::mt19937``, as in the current version of the authors: they say that it is
-needed to reproduce the results of their paper.
+files and parameters, with the seed, are arguments, some functions are faster, and the program stops when it
+cannot split a component. The random engine is ``std::mt19937``, as in the current version of the authors: they
+say that it is needed to reproduce the results of their paper.
 """
 import logging
 import sys
@@ -25,6 +25,7 @@ _FOLDER = Path(__file__).resolve().parent
 @dismantler_wrapper
 def gnd(network: Graph,
         stop_condition: int,
+        seed: int,
         timeout: float | None = None,
         logger: logging.Logger = logging.getLogger("dummy"),
         **kwargs) -> np.ndarray:
@@ -51,6 +52,7 @@ def gnd(network: Graph,
                 "--NodeNum", str(network.num_vertices()),
                 "--TargetSize", str(stop_condition),
                 "--RemoveStrategy", "3",  # Unit costs
+                "--Seed", str(seed),
             ],
             stdout=output, stderr=output, check=True, timeout=timeout,
         )

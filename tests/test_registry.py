@@ -19,6 +19,8 @@ from network_dismantling.dismantler import (
 )
 from network_dismantling.registry import (
     DismantlingMethod,
+    MethodVariant,
+    Parameter,
     Variant,
     all_variants,
     dismantler_wrapper,
@@ -101,7 +103,10 @@ class TestSyntax:
         ("ranking:deph=1", "no parameter 'deph'"),
         ("ranking:depth", "not like parameter=value"),
         ("ranking:depth=", "not like parameter=value"),
-        ("ranking:depth=x", "Wrong value for 'depth'"),
+        ("ranking:depth=x", "Wrong value for 'depth' in 'ranking:depth=x': 'x' is not an integer"),
+        ("ranking:depth=1.5", "'1.5' is not an integer"),
+        ("ranking:weight=high", "'high' is not a decimal number"),
+        ("ranking:weight=nan", "nan is not a finite number"),
         ("ranking+put_back_last:order=random", "'random' is not one of: degree, original"),
         ("ranking+put_back_last+put_back_last", "More than one reinsertion"),
         ("missing", "'missing' is not one of the available methods: ranking"),
@@ -117,6 +122,45 @@ class TestSyntax:
         assert keys(parse_variants(["deep", "ranking", "all"])) == [
             "ranking:depth=2:weight=0.5", "ranking:depth=1:weight=0.5",
         ]
+
+
+class TestAcceptedValues:
+    @pytest.fixture
+    def limited(self):
+        @dismantling_method(short_name="L", parameters={
+            "seed": Parameter([5], minimum=0, maximum=10), "sigma": Parameter([1], choices=[1, 2]),
+        })
+        def limited(network, seed, sigma, **kwargs):
+            pass
+
+        return limited
+
+    def test_the_limits_are_included(self, limited):
+        assert keys(select_variants("limited:seed=0,10:sigma=2")) == [
+            "limited:seed=0:sigma=2", "limited:seed=10:sigma=2",
+        ]
+
+    @pytest.mark.parametrize("text, message", [
+        ("limited:seed=-1", "Wrong value for 'seed' in 'limited:seed=-1': -1 is less than 0"),
+        ("limited:seed=3,11", "11 is greater than 10"),
+        ("limited:sigma=3", "'3' is not one of: 1, 2"),
+    ])
+    def test_the_text_is_checked(self, limited, text, message):
+        with pytest.raises(ValueError, match=message):
+            parse_variants([text])
+
+    @pytest.mark.parametrize("seed, message", [(11, "11 is greater than 10"), (1.0, "1.0 is not an integer")])
+    def test_variants_that_do_not_come_from_a_text_are_checked_too(self, limited, seed, message):
+        with pytest.raises(ValueError, match=f"Wrong value for 'seed' of limited: {message}"):
+            MethodVariant(limited, {"seed": seed, "sigma": 1})
+
+    def test_the_names_do_not_repeat_the_only_default_value(self, limited):
+        [default], [other] = select_variants("limited"), select_variants("limited:seed=3")
+
+        assert (default.key, default.short_key, default.short_name) == ("limited:seed=5:sigma=1", "limited", "L")
+        assert (other.short_key, other.short_name) == ("limited:seed=3", "L (seed=3)")
+        assert find_variant(default.short_key) == default
+        assert find_variant(other.short_key) == other
 
 
 class TestNames:
@@ -137,8 +181,8 @@ class TestNames:
         [named] = declare_ranking(variants=[Variant("best", {"depth": 1, "weight": 0.5}, reinsertion)]).variants
         [other] = select_variants("ranking:depth=2+put_back_last:count=1:order=degree")
 
-        assert named.short_name == "Rk (depth=1, weight=0.5) +R"
-        assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=1, order=degree, target=threshold)"
+        assert named.short_name == "Rk (depth=1) +R"
+        assert other.short_name == "Rk (depth=2) +PBL (count=1, order=degree)"
         assert other.plot_color == "red"
 
     def test_wrong_names_are_rejected(self, put_back_last):
@@ -197,17 +241,17 @@ class TestReinsertionThatIsPartOfTheMethod:
         shallow, deep = select_variants("ranking")
 
         assert shallow.key == f"ranking:depth=1:weight=0.5{self.KEY}"
-        assert shallow.short_key == "ranking:depth=1:weight=0.5"
-        assert (shallow.name, shallow.short_name) == ("Ranking (depth=1, weight=0.5)", "Rk (depth=1, weight=0.5)")
+        assert shallow.short_key == "ranking:depth=1"
+        assert (shallow.name, shallow.short_name) == ("Ranking (depth=1)", "Rk (depth=1)")
         assert shallow.includes_reinsertion
         assert deep is find_variant("deep")
 
     def test_the_reinsertion_can_be_left_out(self, complete):
         shallow, deep = select_variants("ranking+none")
 
-        assert shallow.key == shallow.short_key == "ranking:depth=1:weight=0.5+none"
-        assert shallow.name == "Ranking (depth=1, weight=0.5) without reinsertion"
-        assert shallow.short_name == "Rk (depth=1, weight=0.5) -R"
+        assert (shallow.key, shallow.short_key) == ("ranking:depth=1:weight=0.5+none", "ranking:depth=1+none")
+        assert shallow.name == "Ranking (depth=1) without reinsertion"
+        assert shallow.short_name == "Rk (depth=1) -R"
         assert not shallow.includes_reinsertion
         assert find_variant("ranking:depth=1").dependency == shallow
         assert deep is find_variant("deep+none") is find_variant("raw")
@@ -216,7 +260,7 @@ class TestReinsertionThatIsPartOfTheMethod:
         [other] = select_variants("deep+put_back_last:count=2:order=degree")
 
         assert other.key == "ranking:depth=2:weight=0.5+put_back_last:count=2:order=degree:target=threshold"
-        assert other.short_name == "Rk (depth=2, weight=0.5) +PBL (count=2, order=degree, target=threshold)"
+        assert other.short_name == "Rk (depth=2) +PBL (count=2, order=degree)"
 
     def test_none_is_also_accepted_by_the_other_methods(self, ranking):
         assert select_variants("ranking+none") == select_variants("ranking")
@@ -236,7 +280,7 @@ class TestReinsertionThatIsPartOfTheMethod:
         assert dismantle_network(path, variants, threshold=0.3, output_store=store) == []
 
         assert read_run_frame(store.path)["heuristic"].tolist() == [
-            "ranking:depth=1:weight=0.5+none", "ranking:depth=1:weight=0.5", "raw", "deep",
+            "ranking:depth=1+none", "ranking:depth=1", "raw", "deep",
         ]
         # E.g. a package is missing: the run without the reinsertion must not look like the whole method
         with patch.dict(registry.dismantling_methods, clear=True), patch.dict(registry.named_variants, clear=True):
@@ -257,7 +301,7 @@ class TestReinsertionThatIsPartOfTheMethod:
         assert dismantle_network(path, variants, 0.3, store, completed_run_ids=set(store.read()["run_id"])) == []
 
         assert read_run_frame(store.path)["heuristic"].tolist() == [
-            "ranking:depth=1:weight=0.5+none", "ranking:depth=1:weight=0.5",
+            "ranking:depth=1+none", "ranking:depth=1",
         ]
 
 
@@ -269,9 +313,16 @@ class TestReinsertionThatIsPartOfTheMethod:
     ({"depth": [1, 2.0]}, "different types"),
     ({"depth": ["a:b"]}, "invalid characters"),
     ({"depth": [None]}, "not a number or a string"),
+    ({"depth": lambda: Parameter([0, 1], minimum=1)}, "0 is less than 1"),
+    ({"depth": lambda: Parameter([1, 2], maximum=1)}, "2 is greater than 1"),
+    ({"depth": lambda: Parameter([1, 2], choices=[1, 3])}, "'2' is not one of: 1, 3"),
+    ({"depth": lambda: Parameter(["a"], choices=["b"])}, "'a' is not one of: b"),
+    ({"depth": lambda: Parameter(["a"], minimum=1)}, "only numbers"),
 ])
 def test_wrong_grids_are_rejected_when_the_method_is_registered(parameters, message):
     with pytest.raises(ValueError, match=message):
+        parameters = {name: values() if callable(values) else values for name, values in parameters.items()}
+
         @dismantling_method(short_name="W", parameters=parameters)
         def wrong(network, depth, logger=None, **kwargs):
             pass
@@ -340,7 +391,7 @@ def test_every_variant_is_a_run(put_back_last, tmp_path):
     assert runs["run_id"].nunique() == 3
 
     assert read_run_frame(store.path)["heuristic"].tolist() == [
-        "ranking:depth=1:weight=0.5", "ranking:depth=2:weight=0.5", "deep_r",
+        "ranking:depth=1", "ranking:depth=2", "deep_r",
     ]
 
 
@@ -363,8 +414,9 @@ class TestBestOfAGrid:
 
     @pytest.fixture
     def tuned(self):
-        @dismantling_method(short_name="T", parameters={"model": ["late", "good"]}, best_of="model",
-                            choices={"model": ["late", "good", "early"]}, lcc_only=True,
+        @dismantling_method(short_name="T", best_of="model",
+                            parameters={"model": Parameter(["late", "good"], choices=["late", "good", "early"])},
+                            lcc_only=True,
                             variants=[Variant("Tuned", name="The best")])
         @dismantler_wrapper(dismantler=lcc_threshold_dismantler)
         def tuned(network, model, **kwargs):
@@ -402,10 +454,6 @@ class TestBestOfAGrid:
     def test_the_choices_are_checked(self, tuned):
         with pytest.raises(ValueError, match="'other' is not one of: late, good, early"):
             select_variants("tuned:model=other")
-        with pytest.raises(ValueError, match="not among its choices"):
-            dismantling_method(short_name="W", parameters={"model": ["a"]}, choices={"model": ["b"]})(
-                lambda network, model: None
-            )
         with pytest.raises(ValueError, match="no parameter 'depth'"):
             dismantling_method(short_name="W", parameters={"model": ["a"]}, best_of="depth")(
                 lambda network, model: None

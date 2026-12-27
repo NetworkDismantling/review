@@ -52,8 +52,13 @@ from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.GDM.model_files import ModelConfig
 from network_dismantling.registry import MethodVariant, dismantling_methods, find_variant, format_key
 
-# Names that are not in the registry
-LEGACY_NAMES = {f"collective_influence_ell{level}": f"CollectiveInfluenceL{level}" for level in (1, 2, 3)}
+# Names that are not in the registry, or that now mean something else
+LEGACY_NAMES = {
+    **{f"collective_influence_ell{level}": f"CollectiveInfluenceL{level}" for level in (1, 2, 3)},
+    # The seed was that of the default random engine of the compiler, which was used before std::mt19937
+    "GND": "GND:seed=1",
+    "GNDR": "GND:seed=1+smallest_component:order=degree:target=threshold:ties=index",
+}
 # Value of the parameter `model` when only the best run was saved, without its model
 UNKNOWN_MODEL = "unknown"
 
@@ -420,8 +425,9 @@ class Importer:
         def run_id_of(reinsertion_key: Optional[str]) -> str:
             return make_run_id(network.hash, run.method, run.threshold, run.parameters, reinsertion_key)
 
-        # The key of the run without a reinsertion
-        reinsertion_key = MethodVariant(dismantling_methods[run.method], run.parameters).reinsertion_key
+        # The key of the run without a reinsertion. The model may not be available
+        parameters = {name: value for name, value in run.parameters.items() if name != "model"}
+        reinsertion_key = MethodVariant(dismantling_methods[run.method], parameters).reinsertion_key
         source_id = None
         if run.reinsertion is not None:
             source = None

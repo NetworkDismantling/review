@@ -6,7 +6,8 @@ import pytest
 from graph_tool import Graph
 from graph_tool.collection import data as collection
 
-from network_dismantling.common.core import CoreGraph, collective_influence, to_core_graph
+from network_dismantling.CI._native import collective_influence
+from network_dismantling.common.core import CoreGraph, to_core_graph
 
 # Vertices, in order of removal. The target size of the LCC is 4
 KARATE_REMOVALS = {

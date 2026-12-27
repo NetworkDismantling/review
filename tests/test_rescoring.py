@@ -8,7 +8,8 @@ from graph_tool.generation import circular_graph, lattice
 from graph_tool.spectral import adjacency
 from graph_tool.structure import label_components
 
-from network_dismantling.common.core import NodeMetric, rescored_removals, to_core_graph
+from network_dismantling.common.core import to_core_graph
+from network_dismantling.heuristics._native import NodeMetric, rescored_removals
 
 # Relative difference between scores that this test considers equal
 TOLERANCE = 1e-7

@@ -32,8 +32,9 @@ from typing import Optional
 import numpy as np
 from graph_tool import Graph
 
-from network_dismantling.common.core import best_attacks, to_core_graph
+from network_dismantling.common.core import to_core_graph
 from network_dismantling.common.dataset_providers import list_files, load_single_network
+from network_dismantling.GDM._native import best_attacks
 
 
 def best_attack_frequencies(

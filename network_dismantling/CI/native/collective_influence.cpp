@@ -1,18 +1,18 @@
 // Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Derived from CI_HEAP.c, https://github.com/makselab/Collective-Influence, distributed under the
-// Apache License 2.0 (see network_dismantling/CI/LICENSE). Written again in C++: the algorithm and
+// Apache License 2.0 (see LICENSE and original/CI_HEAP.c). Written again in C++: the algorithm and
 // its output are the same.
 #include "collective_influence.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <utility>
 
-#include "components.hpp"
+#include <ndbench/components.hpp>
+#include <ndbench/growing_components.hpp>
 
 namespace ndbench {
 
@@ -238,80 +238,31 @@ private:
     std::vector<std::size_t> position_;
 };
 
-/// Connected components to which nodes are only added.
-class MergingComponents {
-public:
-    /// @param is_present Whether each node is already in the network.
-    MergingComponents(const Graph& graph, std::vector<bool> is_present)
-        : graph_(&graph), is_present_(std::move(is_present)), parent_(graph.num_nodes()) {
-        std::iota(parent_.begin(), parent_.end(), 0);
-        for (std::size_t node = 0; node < graph.num_nodes(); ++node) {
-            if (is_present_[node]) {
-                join_neighbors(static_cast<Node>(node));
-            }
-        }
-    }
-
-    void add(Node node) {
-        is_present_[node] = true;
-        join_neighbors(node);
-    }
-
-    /// Count the components next to a node.
-    std::size_t count_around(Node node) {
-        around_.clear();
-        for (const Node neighbor : graph_->neighbors(node)) {
-            if (is_present_[neighbor]) {
-                around_.push_back(find(neighbor));
-            }
-        }
-        std::ranges::sort(around_);
-        return static_cast<std::size_t>(std::ranges::unique(around_).begin() - around_.begin());
-    }
-
-private:
-    Node find(Node node) {
-        while (parent_[node] != node) {
-            parent_[node] = parent_[parent_[node]];
-            node = parent_[node];
-        }
-        return node;
-    }
-
-    void join_neighbors(Node node) {
-        for (const Node neighbor : graph_->neighbors(node)) {
-            if (is_present_[neighbor]) {
-                parent_[find(neighbor)] = find(node);
-            }
-        }
-    }
-
-    const Graph* graph_;
-    std::vector<bool> is_present_;
-    std::vector<Node> parent_;
-    std::vector<Node> around_;
-};
-
 /// Put all the nodes back, and return them from the last one to the first.
 std::vector<std::int64_t> sort_by_reinsertion(const Graph& graph, const std::vector<Node>& removed) {
     std::vector<bool> is_present(graph.num_nodes(), true);
     for (const Node node : removed) {
         is_present[node] = false;
     }
-    MergingComponents components(graph, is_present);
+    GrowingComponents components(graph);
+    for (std::size_t node = 0; node < graph.num_nodes(); ++node) {
+        if (is_present[node]) {
+            components.add(static_cast<Node>(node));
+        }
+    }
 
     // In large networks, more than one node is put back before counting the components again
     const std::size_t step = graph.num_nodes() <= 1000 ? 1 : graph.num_nodes() / 1000;
     // From the last one: it is the first to be put back, among those that join as many components
     std::vector<Node> missing(removed.rbegin(), removed.rend());
-    std::vector<std::pair<std::size_t, Node>> candidates;
+    std::vector<std::pair<std::int64_t, Node>> candidates;
     std::vector<std::int64_t> order;
     while (!missing.empty()) {
         candidates.clear();
         for (const Node node : missing) {
-            candidates.emplace_back(components.count_around(node), node);
+            candidates.emplace_back(components.join_of(node).num_components, node);
         }
-        std::ranges::stable_sort(candidates, {}, &std::pair<std::size_t, Node>::first);
+        std::ranges::stable_sort(candidates, {}, &std::pair<std::int64_t, Node>::first);
 
         // The next count is when the number of missing nodes is a multiple of the step
         const std::size_t num_added = (missing.size() - 1) % step + 1;

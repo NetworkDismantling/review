@@ -8,7 +8,8 @@ import numpy as np
 from graph_tool import Graph
 
 from network_dismantling._sorters import reinsertion_method
-from network_dismantling.common import core
+from network_dismantling.common.core import to_core_graph
+from network_dismantling.greedy_reinsertion._native import ReinsertionCriterion, greedy_reinsertion
 
 # If more nodes are equally good, put back the one with the lowest index, or the last one removed
 TIES = ("index", "last_removed")
@@ -19,7 +20,7 @@ def _greedy_reinsertion(
         removed: np.ndarray,
         stop_condition: int,
         ties: str,
-        criterion: core.ReinsertionCriterion,
+        criterion: ReinsertionCriterion,
 ) -> np.ndarray:
     if ties not in TIES:
         raise ValueError(f"Unknown rule for the ties '{ties}'. Choose one of: {', '.join(TIES)}")
@@ -28,7 +29,7 @@ def _greedy_reinsertion(
 
     # The components created are smaller than the target, as in Braunstein et al. The dismantlers,
     # instead, also accept an LCC of exactly that size
-    return core.greedy_reinsertion(core.to_core_graph(network), candidates, int(stop_condition) - 1, criterion)
+    return greedy_reinsertion(to_core_graph(network), candidates, int(stop_condition) - 1, criterion)
 
 
 @reinsertion_method(
@@ -42,7 +43,7 @@ def _greedy_reinsertion(
 )
 def smallest_component(network: Graph, removed: np.ndarray, stop_condition: int, ties: str,
                        logger: logging.Logger = logging.getLogger("dummy")) -> np.ndarray:
-    return _greedy_reinsertion(network, removed, stop_condition, ties, core.ReinsertionCriterion.SMALLEST_COMPONENT)
+    return _greedy_reinsertion(network, removed, stop_condition, ties, ReinsertionCriterion.SMALLEST_COMPONENT)
 
 
 @reinsertion_method(
@@ -57,7 +58,7 @@ def smallest_component(network: Graph, removed: np.ndarray, stop_condition: int,
 )
 def fewest_components(network: Graph, removed: np.ndarray, stop_condition: int, ties: str,
                       logger: logging.Logger = logging.getLogger("dummy")) -> np.ndarray:
-    return _greedy_reinsertion(network, removed, stop_condition, ties, core.ReinsertionCriterion.FEWEST_COMPONENTS)
+    return _greedy_reinsertion(network, removed, stop_condition, ties, ReinsertionCriterion.FEWEST_COMPONENTS)
 
 
 @reinsertion_method(
@@ -71,4 +72,4 @@ def fewest_components(network: Graph, removed: np.ndarray, stop_condition: int, 
 )
 def smallest_lcc(network: Graph, removed: np.ndarray, stop_condition: int, ties: str,
                  logger: logging.Logger = logging.getLogger("dummy")) -> np.ndarray:
-    return _greedy_reinsertion(network, removed, stop_condition, ties, core.ReinsertionCriterion.SMALLEST_LCC)
+    return _greedy_reinsertion(network, removed, stop_condition, ties, ReinsertionCriterion.SMALLEST_LCC)

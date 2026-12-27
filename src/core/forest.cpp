@@ -1,5 +1,5 @@
 // Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
-#include "forest.hpp"
+#include <ndbench/forest.hpp>
 
 #include <algorithm>
 #include <cstddef>

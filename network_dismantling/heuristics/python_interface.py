@@ -24,16 +24,17 @@ and registered via :func:`~network_dismantling._sorters.dismantling_method` so
 that they are automatically available in the main CLI (``dismantler.py``).
 
 The scores are computed once, on the whole network, or again after each removal: these methods have
-the suffix ``_dynamic``, and are implemented in ``src/core/rescoring.cpp``.
+the suffix ``_dynamic``, and are implemented in ``native/rescoring.cpp``.
 """
 
 import numpy as np
 from graph_tool import Graph, openmp_get_num_threads
 
 from network_dismantling._sorters import dismantling_method
-from network_dismantling.common.core import NodeMetric, rescored_removals, to_core_graph
+from network_dismantling.common.core import to_core_graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.reinsertion import removal_scores
+from network_dismantling.heuristics._native import NodeMetric, rescored_removals
 from network_dismantling.heuristics.sorters import (
     get_betweenness_centrality,
     get_degree,

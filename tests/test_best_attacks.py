@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 from graph_tool import Graph, load_graph
 
-from network_dismantling.common.core import CoreGraph, best_attacks
+from network_dismantling.common.core import CoreGraph
+from network_dismantling.GDM._native import best_attacks
 from network_dismantling.GDM.dataset_generator import add_target, best_attack_frequencies
 
 

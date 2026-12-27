@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "components.hpp"
+#include <ndbench/components.hpp>
 #include "metrics.hpp"
 
 namespace ndbench {

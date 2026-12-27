@@ -1,19 +1,16 @@
-"""Access to the compiled core (sources in ``src/core``)."""
+"""Access to the compiled core (sources in ``src/core``).
+
+It does not contain any method: those written in C++ have their own module, ``_native``, in their folder.
+"""
 from graph_tool import Graph
 
 try:
     from network_dismantling._core import (
         Components,
-        Graph as CoreGraph,
-        NodeMetric,
-        ReinsertionCriterion,
-        best_attacks,
-        collective_influence,
-        greedy_reinsertion,
         lcc_threshold_dismantler,
-        rescored_removals,
         two_core_threshold_dismantler,
     )
+    from network_dismantling._core import Graph as CoreGraph
 except ImportError as e:
     raise ImportError(
         "The compiled core of the package is missing, or was built for another version of Python. "
@@ -23,13 +20,7 @@ except ImportError as e:
 __all__ = [
     "Components",
     "CoreGraph",
-    "NodeMetric",
-    "ReinsertionCriterion",
-    "best_attacks",
-    "collective_influence",
-    "greedy_reinsertion",
     "lcc_threshold_dismantler",
-    "rescored_removals",
     "to_core_graph",
     "two_core_threshold_dismantler",
 ]

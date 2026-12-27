@@ -1,1 +1,1 @@
-"""Greedy reinsertion methods. The algorithms are in ``src/core/reinsertion.cpp``."""
+"""Greedy reinsertion methods. The algorithms are in ``native/reinsertion.cpp``."""

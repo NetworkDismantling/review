@@ -4,7 +4,8 @@ import numpy as np
 from graph_tool import Graph
 
 from network_dismantling._sorters import dismantling_method
-from network_dismantling.common.core import collective_influence, to_core_graph
+from network_dismantling.CI._native import collective_influence
+from network_dismantling.common.core import to_core_graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.reinsertion import removal_scores
 
@@ -24,8 +25,8 @@ def CollectiveInfluence(network: Graph,
                         **kwargs) -> np.ndarray:
     """Collective Influence, with the reinsertion of its authors.
 
-    The algorithm is in ``src/core/collective_influence.cpp``. It gives the same removals as the
-    original code.
+    The algorithm is in ``native/collective_influence.cpp``. It gives the same removals as the
+    original code, in ``original/``.
 
     Args:
         network: The network.

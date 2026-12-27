@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 from graph_tool import Graph
 
-from network_dismantling.common.core import CoreGraph, ReinsertionCriterion, greedy_reinsertion
+from network_dismantling.common.core import CoreGraph
 from network_dismantling.common.reinsertion import removal_scores
+from network_dismantling.greedy_reinsertion._native import ReinsertionCriterion, greedy_reinsertion
 from network_dismantling.greedy_reinsertion.reinsertion_interface import (
     fewest_components,
     smallest_component,

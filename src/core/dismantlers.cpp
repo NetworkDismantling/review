@@ -1,5 +1,5 @@
 // Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
-#include "dismantlers.hpp"
+#include <ndbench/dismantlers.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include "components.hpp"
-#include "forest.hpp"
+#include <ndbench/components.hpp>
+#include <ndbench/forest.hpp>
 
 namespace ndbench {
 

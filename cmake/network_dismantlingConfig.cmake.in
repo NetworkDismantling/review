@@ -1,0 +1,10 @@
+# For the projects that compile their own methods: gives `ndbench::core` and `ndbench_add_module`.
+include(CMakeFindDependencyMacro)
+find_dependency(Python 3.14 COMPONENTS Interpreter Development.Module)
+find_dependency(nanobind CONFIG)
+
+# Layout of the C++ objects exchanged by the modules
+set(NDBENCH_DOMAIN "@NDBENCH_DOMAIN@")
+
+include(${CMAKE_CURRENT_LIST_DIR}/ndbenchTargets.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/ndbench_add_module.cmake)

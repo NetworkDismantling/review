@@ -57,6 +57,12 @@
 
 - CoreHD is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included. The only exception is when that one does not count some nodes while putting them back: it is rare, and the number of removals changes slightly.
 
+## Generalized Network Dismantling
+
+- Generalized Network Dismantling (GND) is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included.
+- The random engine is always the one of GCC. Before, it was the default of the compiler, and the results on macOS were different from those on Linux.
+- If a component cannot be split, GND reports an error. Before, the target was reached by removing other nodes by index. It happens when the target is of a few nodes.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.

@@ -190,6 +190,8 @@ vector<unsigned int> get_gcc(const Matrix adj) {
                     k -= 1; // adjust the index to 0-based
                     // and add them to the queue if they have not been visited yet
                     if (id[k] == 0 && !adj->at(k)->empty()) {
+                        // Assign the id now, so that no node is added to the queue more than once
+                        id[k] = id_now;
                         nodes_queue.push(k);
                     }
                 }
@@ -232,7 +234,7 @@ vector<unsigned int> get_gcc(const Matrix adj) {
 
 // return eigenvector
 vector<double> power_iteration(const Matrix adj) {
-    std::default_random_engine generator(SEED);
+    std::minstd_rand0 generator(SEED); // The default engine of GCC, made explicit
     std::uniform_real_distribution<double> distribution(-1.0, 1.0);
 
     srand(time(nullptr));
@@ -267,7 +269,7 @@ vector<double> power_iteration(const Matrix adj) {
 
 // return eigenvector B = WA+AW-A
 vector<double> power_iterationB(const Matrix adj) {
-    std::default_random_engine generator(SEED);
+    std::minstd_rand0 generator(SEED); // The default engine of GCC, made explicit
     std::uniform_real_distribution distribution(-1.0, 1.0);
 
     const unsigned int n = adj->size();

@@ -56,7 +56,6 @@
 ## CoreHD
 
 - CoreHD is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included. The only exception is when that one does not count some nodes while putting them back: it is rare, and the number of removals changes slightly.
-- The nodes are removed in the order chosen by the algorithm, as in the function of the authors that measures the effect of the attack. Before, they were sorted by index, as in the output file of their program: the number of removals does not change, the AUC does.
 
 ## Results of GDM and CoreGDM
 

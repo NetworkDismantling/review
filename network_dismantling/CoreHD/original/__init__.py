@@ -2,9 +2,8 @@
 
 It is not used to dismantle the networks: see :mod:`network_dismantling.utils.compare_originals`.
 
-``TAbyTwoCoreV01.cpp`` and ``zhjrandom.h`` are by Pan Zhang and Hai-Jun Zhou, with the changes needed to
-use them here: files and parameters are arguments, and the nodes are written in reverse order of deletion,
-as in ``AttackEffect()``, instead of by index.
+``TAbyTwoCoreV01.cpp`` and ``zhjrandom.h`` are by Pan Zhang and Hai-Jun Zhou, with the only change needed to
+use them here: files and parameters are arguments.
 
 A node that is put back when all its neighbors are removed gets no component label, and those put back
 next to it later do not count it. The components can then be larger than the program believes, and the
@@ -67,8 +66,8 @@ def core_hd(network: Graph,
             ],
             stdout=output, stderr=output, check=True, timeout=timeout,
         )
-        # The first line has their number, and the second is empty. The last removal comes first
-        removed = np.array(removals_file.read_text().split()[2:], dtype=np.int64)[::-1] - 1
+        # The first line has their number, and the second is empty
+        removed = np.array(removals_file.read_text().split()[2:], dtype=np.int64) - 1
 
     scores = np.zeros(network.num_vertices(), dtype=np.int64)
     scores[removed] = np.arange(len(removed), 0, -1)

@@ -13,16 +13,16 @@ from network_dismantling.CoreHD._native import core_hd
 from network_dismantling.CoreHD.python_interface import CoreHD
 from network_dismantling.utils.compare_originals import random_networks
 
-# Vertices, in order of removal, for each target size of the LCC
+# Vertices, in order of removal (by index), for each target size of the LCC
 KARATE_REMOVALS = {
-    1: [33, 0, 2, 32, 24, 5, 1, 3, 4, 6, 8, 23, 31, 26],
-    4: [33, 0, 2, 32, 24, 5, 1, 23],
-    10: [33, 0, 2, 32],
+    1: [0, 1, 2, 3, 4, 5, 6, 8, 23, 24, 26, 31, 32, 33],
+    4: [0, 1, 2, 5, 23, 24, 32, 33],
+    10: [0, 2, 32, 33],
 }
 # Number of removals and digest of their sequence, for the network of 3000 nodes
 LARGE_NETWORK_REMOVALS = {
-    30: (751, "fc6ca04f868b88eda8dbd3e5a4cc1b9d6a4481f0bcf43e8e1e663e90b96e71ea"),
-    300: (686, "04f48bb154f697a4e2692271d256af45f0946f9447f6cda49d974cf149ee410b"),
+    30: (751, "64aaa34c9f638f7435ba42d8efdd0a28639632ffafd992270381185ca5be81f0"),
+    300: (686, "906c857fbf71d4f15773ea04865da8875cbfcd0240b9c3fed9c068fa845d0542"),
 }
 
 
@@ -70,15 +70,15 @@ def test_trees_are_broken_as_in_the_original_code():
     path = make_network(100, [(node, node + 1) for node in range(99)])
     binary_tree = make_network(500, [(node, (node - 1) // 2) for node in range(1, 500)])
 
-    assert removal_node_ids(dismantle(path, 10)) == [49, 24, 11, 5, 17, 36, 30, 42, 74, 61, 55, 67, 87, 80, 93]
-    assert removal_node_ids(dismantle(binary_tree, 40)) == [13, 29, 7, 8, 9, 10, 11, 12]
+    assert removal_node_ids(dismantle(path, 10)) == [5, 11, 17, 24, 30, 36, 42, 49, 55, 61, 67, 74, 80, 87, 93]
+    assert removal_node_ids(dismantle(binary_tree, 40)) == [7, 8, 9, 10, 11, 12, 13, 29]
 
 
 def test_nodes_put_back_alone_are_counted():
     # The original code only removes 0 and 3: 5 is put back next to 2, that was put back alone before
     network = make_network(6, [(0, 1), (0, 2), (0, 5), (2, 3), (2, 5), (3, 4)])
 
-    assert removal_node_ids(dismantle(network, 1)) == [5, 0, 3]
+    assert removal_node_ids(dismantle(network, 1)) == [0, 3, 5]
 
 
 def test_the_target_is_reached_only_at_the_last_removal():

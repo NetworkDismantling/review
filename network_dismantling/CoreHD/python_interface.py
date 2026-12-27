@@ -38,9 +38,9 @@ def CoreHD(network: Graph,
     """
     graph = to_core_graph(network)
     removed = core_hd(graph, stop_condition)
+    removed.sort()  # The program of the authors gives the nodes by index, not in order of deletion
     # Unlike in the reinsertion methods, components can be as large as the target
-    reinserted = greedy_reinsertion(graph, np.sort(removed), stop_condition,
-                                    ReinsertionCriterion.SMALLEST_COMPONENT)
+    reinserted = greedy_reinsertion(graph, removed, stop_condition, ReinsertionCriterion.SMALLEST_COMPONENT)
     logger.debug(f"CoreHD chose {len(removed)} nodes and put {len(reinserted)} back")
 
     return removal_scores(network, removed, reinserted, order="original")

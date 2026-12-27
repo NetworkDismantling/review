@@ -40,7 +40,7 @@ dismantler.py (CLI)  →  @dismantling_method registry (auto-discovered)
 - PyTorch/PyG are only in the `gdl` environment (`pixi run -e gdl ...`), needed by GDM and CoreGDM. Pixi picks the CUDA or CPU build from the platforms declared in `pixi.toml`.
 - Local package: `pixi run install-local` (editable, scikit-build-core, requires activated env for `CONDA_PREFIX`). Run it again after changing C++ code, or after moving or deleting Python modules: the list of the modules is a snapshot.
 - After upgrading the environment, run `pixi run clean-build` and install again: compiled files keep pointing to the old libraries.
-- Tests: `pixi run test` (pytest).
+- Tests: `pixi run test` (pytest). `.github/workflows/tests.yml` runs them on Linux and macOS, in both environments, from a clean clone: only the tracked files are there. It also runs `utils/compare_originals.py` on random networks.
 
 ## Development Conventions
 

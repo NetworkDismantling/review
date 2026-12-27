@@ -1,0 +1,56 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, v2, new_storage]
+    paths-ignore: ["**.md", "dataset/**"]
+  pull_request:
+    paths-ignore: ["**.md", "dataset/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push makes the runs of the previous one useless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.system }}, ${{ matrix.environment }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, macos-latest]
+        environment: [default, gdl]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: ${{ matrix.environment }}
+          locked: true
+          # Otherwise the two environments would share the cache, that has only one of them
+          cache-key: pixi-${{ matrix.environment }}-
+          # The cache of a pull request cannot be used by the others
+          cache-write: ${{ github.event_name != 'pull_request' }}
+
+      - name: Compile and install the package
+        run: pixi run -e ${{ matrix.environment }} install-local
+
+      - name: Run the tests
+        run: pixi run -e ${{ matrix.environment }} test
+
+      # The programs of the authors are compiled here, and must remove the same nodes. With a lower threshold,
+      # the target on the smallest network is of one node: neither version of EGND can reach it
+      - name: Compare with the original programs
+        if: matrix.environment == 'default'
+        run: >
+          pixi run python -m network_dismantling.utils.compare_originals
+          --random 12 --threshold 0.2 --timeout 300 --output comparisons.csv

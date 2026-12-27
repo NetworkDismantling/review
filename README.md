@@ -602,6 +602,8 @@ pixi run test
 ```
 
 This executes `pytest` on the `tests/` directory, which includes tests for the C++ core, the reinsertion, the method registry, the Parquet storage, and heuristic scoring functions.
+GitHub Actions runs it on Linux and macOS at every push and pull request, and also checks that the methods written again
+in C++ remove the same nodes as the programs of their authors: see _.github/workflows/tests.yml_.
 
 ## Issues
 

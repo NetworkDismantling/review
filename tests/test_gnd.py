@@ -9,6 +9,7 @@ from graph_tool.collection import data as collection
 
 from network_dismantling.common.core import CoreGraph, to_core_graph
 from network_dismantling.common.removal import removal_node_ids
+from network_dismantling.EGND.python_interface import EGND
 from network_dismantling.GND._native import ensemble_gnd_run, ensemble_seeds, gnd
 from network_dismantling.GND.python_interface import GND
 
@@ -75,6 +76,10 @@ def test_same_runs_of_the_ensemble_in_a_large_network():
 
     assert [len(run) for run in removed] == [999, 920, 939]
     assert digest(removed[1]) == "f82e955728d27aba4cfe809a18c4559dbfd6c962f72703f00a2fba0742530818"
+
+
+def test_the_ensemble_keeps_the_first_of_the_shortest_runs():
+    assert dismantle(EGND, collection["karate"], 4, runs=5) == [33, 0, 2, 1, 32, 23, 5, 24]
 
 
 def test_a_component_that_cannot_be_split_is_an_error():

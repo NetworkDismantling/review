@@ -509,13 +509,13 @@ void write(vector<double>* y_gcc, vector<double>* x_links, vector<double>* x_nod
 	stringstream ss, ss2;
 	string FILE_ID_full, FILE_PLOT_full;
 	ss << FILE_ID;
-//	ss << C;
-//	ss << ".txt";
+	ss << C;
+	ss << ".txt";
 	ss >> FILE_ID_full;
 
 	ss2 << FILE_ID;
-//	ss2 << C;
-//	ss2 << "_plot.txt";
+	ss2 << C;
+	ss2 << "_plot.txt";
 	ss2 >> FILE_PLOT_full;
 
 	ofstream wt_id(FILE_ID_full), wt_plot(FILE_PLOT_full);

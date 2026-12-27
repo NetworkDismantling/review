@@ -78,10 +78,10 @@ def test_weights_of_another_model_are_rejected(models_folder):
 
 def test_the_published_weights_can_be_loaded():
     """And give different scores to different nodes."""
-    [name, *_] = default_models()
+    [config, *_] = default_models()
     star = Graph([(0, i) for i in range(1, 6)] + [(1, 2)], directed=False)
 
-    scores, elapsed = predict(star, name)
+    scores, elapsed = predict(star, config)
 
     assert elapsed > 0
     assert scores.argmax() == 0
@@ -92,27 +92,27 @@ def test_the_two_core_is_seen_as_the_whole_network(models_folder, network):
     in_core = np.arange(34) != 11  # The only one of the club with one neighbour
     core.remove_vertex(11)
 
-    scores, _ = predict(network, CONFIG.name, two_core_only=True)
+    scores, _ = predict(network, CONFIG, two_core_only=True)
 
     # The last vertex takes the place of a removed one, unless the order is kept: compare as sets
-    expected, _ = predict(core, CONFIG.name)
+    expected, _ = predict(core, CONFIG)
     assert (scores[34:] == 0).all() and scores[11] == 0
     np.testing.assert_allclose(np.sort(scores[:34][in_core]), np.sort(expected), rtol=1e-5)
 
 
 def test_trees_have_no_two_core(models_folder):
-    scores, _ = predict(Graph([(0, 1), (1, 2)], directed=False), CONFIG.name, two_core_only=True)
+    scores, _ = predict(Graph([(0, 1), (1, 2)], directed=False), CONFIG, two_core_only=True)
 
     assert scores.tolist() == [0, 0, 0]
 
 
 def test_the_input_is_not_reused_for_another_network(models_folder, network):
     other = Graph([(0, 1), (1, 2), (2, 0)], directed=False)
-    expected = [predict(graph, CONFIG.name, two_core_only)[0] for graph in (network, other) for two_core_only in (0, 1)]
+    expected = [predict(graph, CONFIG, two_core_only)[0] for graph in (network, other) for two_core_only in (0, 1)]
     for graph, name in ((network, "a"), (other, "b")):
         graph.graph_properties["network_hash"] = graph.new_graph_property("string", name)
 
-    scores = [predict(graph, CONFIG.name, two_core_only)[0] for graph in (network, other) for two_core_only in (0, 1)]
+    scores = [predict(graph, CONFIG, two_core_only)[0] for graph in (network, other) for two_core_only in (0, 1)]
 
     assert all(map(np.array_equal, scores, expected))
 

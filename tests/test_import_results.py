@@ -10,6 +10,7 @@ from network_dismantling.common.reinsertion import num_neighbors
 from network_dismantling.common.static_dismantlers import component_sizes
 from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore, removals_from_row
+from network_dismantling.GDM.model_files import ModelConfig
 from network_dismantling.utils.import_results import Importer, RejectedRun, parse_removals
 
 THRESHOLD = 0.1
@@ -239,7 +240,9 @@ def test_grids_of_the_models(folder, network, prefix, method, no_reinsertion):
     runs = stored(folder).fillna({"reinsertion": "missing"}).set_index("reinsertion")
     assert set(runs.index) == {no_reinsertion, key}
     assert set(runs["method"]) == {method}
-    assert set(runs["parameters"]) == {'{"model":"CL40_30_H5_5_FL100_100"}'}
+    assert [json.loads(parameters) for parameters in runs["parameters"]] == [
+        ModelConfig(conv_layers=(40, 30), heads=(5, 5), fc_layers=(100, 100)).parameters
+    ] * 2
     assert runs.loc[key, "source_run_id"] == runs.loc[runs.index != key, "run_id"].item()
 
 
@@ -248,7 +251,7 @@ def test_best_runs_whose_model_was_not_saved(folder, network):
     path = write(folder / "old.csv", {"heuristic": "GDM", "removals": removals})
     import_files(folder, path)
 
-    assert stored(folder)["parameters"].tolist() == ['{"model":"unknown"}']
+    assert stored(folder)["parameters"].tolist() == ["{}"]
     assert read_run_frame(folder / "runs")["heuristic"].tolist() == ["GDM"]
 
 

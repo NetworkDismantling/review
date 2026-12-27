@@ -27,14 +27,16 @@ written as text on the command line and in the results::
     CollectiveInfluence                     one variant for each value of the declared grid
     GND+smallest_component:order=degree     followed by a reinsertion
     GNDR                                    name of the previous one, see `Variant`
+    GNDR:seed=1                             the same, with another value for one of its parameters
     CoreGDM                                 with the reinsertion that is part of the method, if any
     CoreGDM+none                            without it
 
 The values are checked when the text is read, see `Parameter`.
 
-A parameter may only be there to be tuned on each network, as the trained model of GDM. Every value is
-run and stored, but the result of the method is the best one: ``GDM`` is then a single variant, whose
-runs are those of its `MethodVariant.candidates`, e.g. ``GDM:model=...``.
+Some parameters may only be there to be tuned on each network, as those of the models of GDM (see
+`DismantlingMethod.best_of`). All their combinations are run and stored, but the result of the method is
+the best one: ``GDM`` is then a single variant, whose runs are those of its `MethodVariant.candidates`.
+``GDM:heads=5_5`` is the best of the models with those heads.
 """
 import inspect
 import logging
@@ -325,6 +327,10 @@ def _check_parameters(method: _Method, parameters: Mapping[str, ParameterValue],
     if not declared - set(optional) <= set(parameters) <= declared:
         raise ValueError(f"{method.key} needs a value for: {', '.join(sorted(declared)) or 'nothing'}. "
                          f"Got: {dict(parameters)}")
+    _check_values(method, parameters)
+
+
+def _check_values(method: _Method, parameters: Mapping[str, ParameterValue]) -> None:
     for name, value in parameters.items():
         try:
             method.parameters[name].check(value)
@@ -335,6 +341,13 @@ def _check_parameters(method: _Method, parameters: Mapping[str, ParameterValue],
 def _to_show(method: _Method, parameters: Mapping[str, ParameterValue]) -> Dict[str, ParameterValue]:
     """Leave out the parameters whose only default value is the one chosen: the method is run like that."""
     return {name: value for name, value in parameters.items() if method.parameters[name].values != (value,)}
+
+
+def _format_label(method: _Method, parameters: Mapping[str, ParameterValue]) -> str:
+    """Return the values to add to the name of a method, e.g. `` (l=2)``."""
+    values = ", ".join(f"{name}={_format_value(value)}" for name, value in _to_show(method, parameters).items())
+
+    return f" ({values})" if values else ""
 
 
 @dataclass(frozen=True)
@@ -361,7 +374,7 @@ class Variant:
 
     Attributes:
         alias: Name of the variant, for the command line.
-        parameters: Value of all the parameters of the method, except ``best_of``.
+        parameters: Value of all the parameters of the method. Those in ``best_of`` are optional.
         reinsertion: Reinsertion to run on the removals of the method, or None. By default, the one
             that is part of the method, if any.
         name: Human-readable name.
@@ -415,8 +428,10 @@ class DismantlingMethod(_Method):
     # Packages that the function needs, e.g. PyTorch
     required_imports: Sequence[str] = ()
 
-    # Parameter to tune on each network: the result of the method is the run with the lowest AUC
-    best_of: str | None = None
+    # Parameters to tune on each network: the result of the method is the run with the lowest AUC
+    best_of: Sequence[str] = ()
+    # The combinations of their values that can be run, if not all. E.g. the models that were trained
+    combinations: Sequence[Mapping[str, ParameterValue]] | None = None
     # Whether the nodes outside the LCC are skipped. It also applies after a reinsertion
     lcc_only: bool = False
 
@@ -438,8 +453,15 @@ class DismantlingMethod(_Method):
 
         if isinstance(self.depends_on, DismantlingMethod):
             self.depends_on = self.depends_on.key
-        if self.best_of is not None and self.best_of not in self.parameters:
-            raise ValueError(f"{self.key} has no parameter '{self.best_of}'")
+        if isinstance(self.best_of, str):
+            raise ValueError(f"{self.key}: 'best_of' must be a list of parameters")
+        for name in self.best_of:
+            if name not in self.parameters:
+                raise ValueError(f"{self.key} has no parameter '{name}'")
+        for combination in self.combinations or ():
+            if set(combination) != set(self.best_of):
+                raise ValueError(f"{self.key}: the combination {dict(combination)} is not of the parameters to tune")
+            _check_values(self, combination)
 
         self.reinsertion = reinsertion
         self.variants = [
@@ -455,6 +477,28 @@ class DismantlingMethod(_Method):
             for variant in variants
         ]
 
+    def tuned_combinations(self, selected: Mapping[str, ParameterValue]) -> List[Dict[str, ParameterValue]]:
+        """Return the combinations of the parameters to tune that have the selected values.
+
+        The others take their default values. If there is no such combination, they take any value.
+        """
+        if self.combinations is None:
+            grid = {
+                name: [selected[name]] if name in selected else self.parameters[name].values for name in self.best_of
+            }
+            return [dict(zip(grid, values)) for values in product(*grid.values())]
+
+        matching = [
+            dict(combination) for combination in self.combinations
+            if all(combination[name] == value for name, value in selected.items() if name in combination)
+        ]
+        default = [
+            combination for combination in matching
+            if all(value in self.parameters[name].values for name, value in combination.items() if name not in selected)
+        ]
+
+        return default or matching
+
     def __call__(self, *args, **kwargs):
         output = self.function(*args, **kwargs)
 
@@ -468,7 +512,7 @@ class DismantlingMethod(_Method):
 class MethodVariant:
     """A method with a value for each of its parameters, and an optional reinsertion.
 
-    Only the parameter ``best_of`` of the method can be missing. The variant then stands for the best
+    Only the parameters ``best_of`` of the method can be missing. The variant then stands for the best
     of its :attr:`candidates`, and cannot be run.
     """
 
@@ -482,7 +526,10 @@ class MethodVariant:
     plot_color: Optional[str] = None
 
     def __post_init__(self):
-        _check_parameters(self.method, self.parameters, optional=[self.method.best_of])
+        _check_parameters(self.method, self.parameters, optional=self.method.best_of)
+        if not self.method.tuned_combinations(self.parameters):
+            raise ValueError(f"{self.method.key} cannot be run with this combination of values: "
+                             f"{format_key(self.method.key, self.parameters)}")
 
         for attribute in ("name", "short_name"):
             if getattr(self, attribute) is None:
@@ -491,12 +538,7 @@ class MethodVariant:
             object.__setattr__(self, "plot_color", self.method.plot_color)
 
     def _default_label(self, attribute: str) -> str:
-        def with_values(method: _Method, parameters: Mapping[str, ParameterValue]) -> str:
-            label = getattr(method, attribute)
-            values = ", ".join(f"{key}={_format_value(value)}" for key, value in _to_show(method, parameters).items())
-            return f"{label} ({values})" if values else label
-
-        label = with_values(self.method, self.parameters)
+        label = getattr(self.method, attribute) + _format_label(self.method, self.parameters)
         if self.reinsertion == self.method.reinsertion:
             return label
         if self.reinsertion is None:
@@ -504,7 +546,9 @@ class MethodVariant:
         if self.alias is not None:
             return f"{label} + Reinsertion" if attribute == "name" else f"{label} +R"
 
-        reinsertion = with_values(self.reinsertion.method, self.reinsertion.parameters)
+        reinsertion = getattr(self.reinsertion.method, attribute) + _format_label(
+            self.reinsertion.method, self.reinsertion.parameters
+        )
 
         return f"{label} + {reinsertion}" if attribute == "name" else f"{label} +{reinsertion}"
 
@@ -542,21 +586,28 @@ class MethodVariant:
 
     @property
     def candidates(self) -> List["MethodVariant"]:
-        """Variants to run: this one, or one for each value of the parameter ``best_of``."""
-        parameter = self.method.best_of
-        if parameter is None or parameter in self.parameters:
+        """Variants to run: this one, or one for each combination of the parameters to tune."""
+        missing = self._parameters_to_tune
+        if not missing:
             return [self]
 
-        return [
-            replace(
+        candidates = []
+        for combination in self.method.tuned_combinations(self.parameters):
+            values = {name: combination[name] for name in missing}
+            suffix = _format_label(self.method, values)
+            candidates.append(replace(
                 self,
-                parameters={**self.parameters, parameter: value},
+                parameters={**self.parameters, **values},
                 alias=None,
-                name=f"{self.name} ({parameter}={value})",
-                short_name=f"{self.short_name} ({parameter}={value})",
-            )
-            for value in self.method.parameters[parameter].values
-        ]
+                name=f"{self.name}{suffix}",
+                short_name=f"{self.short_name}{suffix}",
+            ))
+
+        return candidates
+
+    @property
+    def _parameters_to_tune(self) -> List[str]:
+        return [name for name in self.method.best_of if name not in self.parameters]
 
     @property
     def includes_reinsertion(self) -> bool:
@@ -609,8 +660,8 @@ class MethodVariant:
         Raises:
             ValueError: If the variant has many :attr:`candidates`.
         """
-        if self.method.best_of is not None and self.method.best_of not in self.parameters:
-            raise ValueError(f"{self.key} has no value for '{self.method.best_of}': run its candidates")
+        if self._parameters_to_tune:
+            raise ValueError(f"{self.key} has no value for: {', '.join(self._parameters_to_tune)}. Run its candidates")
         if self.reinsertion is not None:
             return self._run_reinsertion(network, stop_condition, dependency_removals, dependency_lcc_size, logger)
 
@@ -695,27 +746,64 @@ def _parse_method(text: str, methods: Mapping[str, _Method]) -> Tuple[_Method, L
     if name not in methods:
         raise KeyError(name)
     method = methods[name]
+    selected = _parse_values(text, method, assignments)
 
+    # Parameters that are not selected take all their declared values, but those to tune are left open
+    grid = {**{name: parameter.values for name, parameter in method.parameters.items()}, **selected}
+    for name in getattr(method, "best_of", ()):
+        if name not in selected:
+            del grid[name]
+
+    return method, [dict(zip(grid, values)) for values in product(*grid.values())]
+
+
+def _parse_values(text: str, method: _Method, assignments: Sequence[str]) -> Dict[str, List[ParameterValue]]:
+    """Parse each ``parameter=value,value`` of a text."""
     selected = {}
     for assignment in assignments:
         parameter, separator, values = assignment.partition("=")
         if not separator or not values:
             raise ValueError(f"'{assignment}' in '{text}' is not like parameter=value")
         if parameter not in method.parameters:
-            raise ValueError(f"{name} has no parameter '{parameter}'. "
+            raise ValueError(f"{method.key} has no parameter '{parameter}'. "
                              f"Its parameters are: {', '.join(method.parameters) or 'none'}")
         try:
             selected[parameter] = [method.parameters[parameter].parse(value) for value in values.split(",")]
         except ValueError as e:
             raise ValueError(f"Wrong value for '{parameter}' in '{text}': {e}") from None
 
-    # Parameters that are not selected take all their declared values, but `best_of` is left open
-    grid = {**{name: parameter.values for name, parameter in method.parameters.items()}, **selected}
-    best_of = getattr(method, "best_of", None)
-    if best_of not in selected:
-        grid.pop(best_of, None)
+    return selected
 
-    return method, [dict(zip(grid, values)) for values in product(*grid.values())]
+
+def _parse_named_variant(text: str) -> Tuple[MethodVariant, List[Dict[str, ParameterValue]]]:
+    """Same as `_parse_method`, for the alias of a variant. The values that make the variant cannot be changed."""
+    name, *assignments = text.split(":")
+    variant = named_variants[name]
+    selected = _parse_values(text, variant.method, assignments)
+    for parameter in _to_show(variant.method, variant.parameters):
+        if parameter in selected:
+            raise ValueError(f"'{parameter}' is already set by {name}: use {variant.method.key} instead")
+
+    grid = {**{parameter: [value] for parameter, value in variant.parameters.items()}, **selected}
+
+    return variant, [dict(zip(grid, values)) for values in product(*grid.values())]
+
+
+def _drop_missing_combinations(
+        method: DismantlingMethod, candidates: List[Dict[str, ParameterValue]]
+) -> List[Dict[str, ParameterValue]]:
+    """Leave out what cannot be run, e.g. the models of a grid that were not trained.
+
+    If nothing can be run, everything is kept: creating the variants raises the error.
+    """
+    existing = [parameters for parameters in candidates if method.tuned_combinations(parameters)]
+    if not existing or len(existing) == len(candidates):
+        return candidates
+
+    missing = [format_key(method.key, parameters) for parameters in candidates if parameters not in existing]
+    _logger.warning(f"These combinations cannot be run, and are skipped: {', '.join(missing)}")
+
+    return existing
 
 
 def select_variants(text: str) -> List[MethodVariant]:
@@ -729,13 +817,18 @@ def select_variants(text: str) -> List[MethodVariant]:
     if len(reinsertion_texts) > 1:
         raise ValueError(f"More than one reinsertion in '{text}'")
 
-    if method_text in named_variants:
-        sources = [named_variants[method_text]]
-        if reinsertion_texts and sources[0].reinsertion not in (None, sources[0].method.reinsertion):
-            raise ValueError(f"{method_text} already has a reinsertion")
+    if method_text.partition(":")[0] in named_variants:
+        named, candidates = _parse_named_variant(method_text)
+        method, own_reinsertion = named.method, named.reinsertion
+        if reinsertion_texts and own_reinsertion not in (None, method.reinsertion):
+            raise ValueError(f"{named.alias} already has a reinsertion")
     else:
         method, candidates = _parse_method(method_text, dismantling_methods)
-        sources = [MethodVariant(method, parameters, method.reinsertion) for parameters in candidates]
+        own_reinsertion = method.reinsertion
+    sources = [
+        MethodVariant(method, parameters, own_reinsertion)
+        for parameters in _drop_missing_combinations(method, candidates)
+    ]
 
     if not reinsertion_texts:
         return [_named(source) for source in sources]
@@ -777,13 +870,17 @@ def find_result(
         parameters: Mapping[str, ParameterValue],
         reinsertion_key: Optional[str] = None,
 ) -> MethodVariant:
-    """Return the variant to which a stored run belongs: the parameter ``best_of`` is ignored.
+    """Return the variant to which a stored run belongs: the parameters to tune are ignored.
 
     Raises:
         KeyError: If the method is not registered, or its parameters have changed.
     """
+    declared = dismantling_methods[method].parameters
     best_of = dismantling_methods[method].best_of
-    parameters = {name: value for name, value in parameters.items() if name != best_of}
+    parameters = {name: value for name, value in parameters.items() if name not in best_of}
+    # Never assume the default value for a parameter that is not in the results
+    if set(parameters) != set(declared) - set(best_of):
+        raise KeyError(f"The parameters of {method} have changed")
 
     return find_variant(make_variant_key(method, parameters, reinsertion_key or NO_REINSERTION))
 

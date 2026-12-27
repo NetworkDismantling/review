@@ -50,7 +50,7 @@ from network_dismantling.common.static_dismantlers import component_sizes
 from network_dismantling.common.storage.run_identity import make_run_id, network_hash
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.GDM.model_files import ModelConfig
-from network_dismantling.registry import MethodVariant, dismantling_methods, find_variant, format_key
+from network_dismantling.registry import dismantling_methods, find_variant, format_key
 
 # Names that are not in the registry, or that now mean something else
 LEGACY_NAMES = {
@@ -59,8 +59,6 @@ LEGACY_NAMES = {
     "GND": "GND:seed=1",
     "GNDR": "GND:seed=1+smallest_component:order=degree:target=threshold:ties=index",
 }
-# Value of the parameter `model` when only the best run was saved, without its model
-UNKNOWN_MODEL = "unknown"
 
 # Every run has all its removals: a few of them can be large
 ROWS_AT_A_TIME = 32
@@ -125,7 +123,7 @@ def _layer_sizes(text: Any) -> Tuple[int, ...]:
     return tuple(int(size) for size in str(text).split(",") if size)
 
 
-def _model_name(row: Mapping[str, Any]) -> str:
+def _model_parameters(row: Mapping[str, Any]) -> Dict[str, Any]:
     return ModelConfig(
         conv_layers=_layer_sizes(row["conv_layers"]),
         heads=_layer_sizes(row["heads"]),
@@ -136,7 +134,7 @@ def _model_name(row: Mapping[str, Any]) -> str:
         learning_rate=float(row["learning_rate"]),
         weight_decay=float(row["weight_decay"]),
         num_epochs=int(row["num_epochs"]),
-    ).name
+    ).parameters
 
 
 def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], Optional[Tuple[str, Dict[str, Any]]]]:
@@ -149,7 +147,7 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
         else:
             name = "GDMR" if is_reinserted else "GDM"
         try:
-            model = _model_name(row)
+            model = _model_parameters(row)
         except (KeyError, ValueError) as e:
             raise RejectedRun(f"the description of the model is not valid: {e}") from None
     else:
@@ -157,16 +155,15 @@ def _identify(row: Mapping[str, Any], path: Path) -> Tuple[str, Dict[str, Any], 
         if str(row.get("static")) == "False" and f"{name}_dynamic" in dismantling_methods:
             # Same name as the method whose scores are computed only once
             name = f"{name}_dynamic"
-        model = UNKNOWN_MODEL
+        model = {}
 
     try:
         variant = find_variant(name)
     except KeyError:
         raise RejectedRun(f"{name} is not a known method") from None
 
-    parameters = dict(variant.parameters)
-    if variant.method.best_of == "model":
-        parameters["model"] = model
+    # Of GDM and CoreGDM, only the best run was sometimes saved, without its model
+    parameters = {**variant.parameters, **model}
     if variant.reinsertion is None:
         return variant.method.key, parameters, None
 
@@ -425,13 +422,13 @@ class Importer:
         def run_id_of(reinsertion_key: Optional[str]) -> str:
             return make_run_id(network.hash, run.method, run.threshold, run.parameters, reinsertion_key)
 
-        # The key of the run without a reinsertion. The model may not be available
-        parameters = {name: value for name, value in run.parameters.items() if name != "model"}
-        reinsertion_key = MethodVariant(dismantling_methods[run.method], parameters).reinsertion_key
+        method = dismantling_methods[run.method]
+        # The key of the run without a reinsertion
+        reinsertion_key = None if method.reinsertion is None else NO_REINSERTION
         source_id = None
         if run.reinsertion is not None:
             source = None
-            if run.parameters.get("model") != UNKNOWN_MODEL:
+            if set(method.best_of) <= set(run.parameters):
                 source_id = run_id_of(None)
                 source = self._removed_by(source_id, network)
             scores = np.array([removal.prediction for removal in verified.removals])

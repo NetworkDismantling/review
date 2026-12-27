@@ -19,10 +19,10 @@
 """The trained models of GDM, found by the name of their files. PyTorch is not needed here."""
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from itertools import product
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Iterable, List, Tuple, Union
 
 from network_dismantling.GDM.features import FEATURES
 
@@ -92,28 +92,19 @@ class ModelConfig:
         )
 
     @property
-    def name(self) -> str:
-        """Value of the parameter ``model``: the architecture, or the whole name if the rest is not as published."""
-        is_as_published = self == ModelConfig(self.conv_layers, self.heads, self.fc_layers)
-
-        return self.architecture if is_as_published else self.file_stem
+    def parameters(self) -> Dict[str, Union[str, int, float]]:
+        """The parameters of the methods: the fields, with the lists as text, e.g. ``40_30``."""
+        return {
+            field.name: _join(value) if isinstance(value := getattr(self, field.name), tuple) else value
+            for field in fields(self)
+        }
 
     @classmethod
-    def from_architecture(cls, text: str, **training) -> "ModelConfig":
-        """Inverse of :attr:`architecture`.
-
-        Args:
-            text: The architecture.
-            **training: Other fields, if they are not the published ones.
-
-        Raises:
-            ValueError: If it is not an architecture.
-        """
-        match = re.fullmatch(_ARCHITECTURE, f"_{text}")
-        if match is None:
-            raise ValueError(f"{text} is not like CL40_30_H5_5_FL100_100")
-
-        return cls(*_layer_sizes(match), **training)
+    def from_parameters(cls, conv_layers: str, heads: str, fc_layers: str, features: str, **training) -> "ModelConfig":
+        """Inverse of :attr:`parameters`."""
+        return cls(
+            parse_sizes(conv_layers), parse_sizes(heads), parse_sizes(fc_layers), _split_features(features), **training,
+        )
 
     @classmethod
     def from_file_stem(cls, stem: str) -> "ModelConfig":
@@ -125,7 +116,7 @@ class ModelConfig:
             raise ValueError(f"{stem} is not the name of a GDM model")
 
         return cls(
-            *_layer_sizes(match),
+            *(parse_sizes(match[prefix]) for prefix in ("CL", "H", "FL")),
             features=_split_features(match["features"]),
             seed=int(match["seed"]),
             learning_rate=float(match["learning_rate"]),
@@ -134,8 +125,16 @@ class ModelConfig:
         )
 
 
-def _layer_sizes(match: re.Match) -> List[Tuple[int, ...]]:
-    return [tuple(int(size) for size in match[prefix].split("_")) for prefix in ("CL", "H", "FL")]
+def parse_sizes(text: str) -> Tuple[int, ...]:
+    """Parse the sizes of some layers, or their heads.
+
+    Raises:
+        ValueError: If the text is not like ``40_30``.
+    """
+    if not re.fullmatch(r"\d+(?:_\d+)*", text):
+        raise ValueError(f"'{text}' is not like 40_30")
+
+    return tuple(int(size) for size in text.split("_"))
 
 
 def _join(values) -> str:
@@ -151,12 +150,24 @@ def _split_features(text: str) -> Tuple[str, ...]:
     return tuple(re.findall(rf"(?:^|_)({known})(?=_|$)", text))
 
 
-def published_grid() -> List[str]:
-    """Names of the 612 models tried in the papers."""
+def model_grid(
+        conv_layers: Iterable[Tuple[int, ...]] = CONV_LAYERS,
+        fc_layers: Iterable[Tuple[int, ...]] = FC_LAYERS,
+        heads: Iterable[Tuple[int, ...]] = HEADS,
+        **training: Iterable,
+) -> List[ModelConfig]:
+    """Return all the combinations whose convolutional layers and heads are as many. By default, the 612 of the papers.
+
+    Args:
+        conv_layers: Sizes of the convolutional layers of each model.
+        fc_layers: Sizes of the fully connected layers of each model.
+        heads: Heads of the convolutional layers of each model.
+        **training: Values of the other fields of :class:`ModelConfig`.
+    """
     return [
-        ModelConfig(conv_layers, heads, fc_layers).name
-        for conv_layers, fc_layers, heads in product(CONV_LAYERS, FC_LAYERS, HEADS)
-        if len(conv_layers) == len(heads)
+        ModelConfig(sizes, model_heads, fc_sizes, **dict(zip(training, values)))
+        for sizes, fc_sizes, model_heads, *values in product(conv_layers, fc_layers, heads, *training.values())
+        if len(sizes) == len(model_heads)
     ]
 
 
@@ -164,20 +175,20 @@ def models_folder() -> Path:
     return Path(os.environ.get(MODELS_FOLDER_VARIABLE) or PUBLISHED_MODELS_FOLDER)
 
 
-def find_models() -> Dict[str, Path]:
-    """Return the available weights, by name of the model. Those of unknown models are ignored."""
+def find_models() -> Dict[ModelConfig, Path]:
+    """Return the available weights. The files of unknown models are ignored."""
     models = {}
     for path in sorted(models_folder().glob("*.h5")):
         try:
-            models[ModelConfig.from_file_stem(path.stem).name] = path
+            models[ModelConfig.from_file_stem(path.stem)] = path
         except ValueError:
             continue
 
     return models
 
 
-def default_models() -> List[str]:
+def default_models() -> List[ModelConfig]:
     """Return the models of the published grid whose weights are available, or all if there are none."""
     available = find_models()
 
-    return [name for name in published_grid() if name in available] or list(available)
+    return [config for config in model_grid() if config in available] or list(available)

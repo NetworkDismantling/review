@@ -7,7 +7,7 @@ import pandas as pd
 import pyarrow.compute as pc
 
 from network_dismantling.common.storage.run_store import REMOVAL_COLUMNS, RunStore, removals_from_row
-from network_dismantling.registry import dismantling_methods, find_result, make_variant_key
+from network_dismantling.registry import dismantling_methods, find_result, find_variant, make_variant_key
 
 _FRAME_COLUMNS = [
     "network",
@@ -39,10 +39,13 @@ def _variant_names(row) -> Tuple[str, str]:
     except KeyError:
         # The method may have been renamed, or need a missing package
         return key, key
+    try:
+        run_name = find_variant(key).short_key
+    except KeyError:
+        # E.g. the weights of the model are no longer available
+        run_name = key
 
-    name = variant.short_key
-
-    return name, key if len(variant.parameters) < len(parameters) else name
+    return variant.short_key, run_name
 
 
 def _is_static(method_key: str) -> bool:

@@ -20,6 +20,7 @@ import numpy as np
 from graph_tool import Graph
 
 from network_dismantling._sorters import dismantling_method
+from network_dismantling.GDM.model_files import ModelConfig
 from network_dismantling.GDM.python_interface import grid_info, model_predictor, model_reinsertion
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.static_dismantlers import two_core_threshold_dismantler
@@ -35,8 +36,14 @@ from network_dismantling.common.static_dismantlers import two_core_threshold_dis
     **grid_info,
 )
 @dismantler_wrapper(predictor=model_predictor, dismantler=two_core_threshold_dismantler)
-def CoreGDM(network: Graph, model: str, logger, **kwargs) -> Tuple[np.ndarray, float]:
+def CoreGDM(network: Graph, conv_layers: str, heads: str, fc_layers: str, features: str, seed: int,
+            learning_rate: float, weight_decay: float, num_epochs: int, logger, **kwargs) -> Tuple[np.ndarray, float]:
     """The models of GDM score the nodes of the 2-core. The trees that are left are then broken."""
     from network_dismantling.GDM.inference import predict
 
-    return predict(network, model, two_core_only=True, logger=logger)
+    config = ModelConfig.from_parameters(
+        conv_layers=conv_layers, heads=heads, fc_layers=fc_layers, features=features, seed=seed,
+        learning_rate=learning_rate, weight_decay=weight_decay, num_epochs=num_epochs,
+    )
+
+    return predict(network, config, two_core_only=True, logger=logger)

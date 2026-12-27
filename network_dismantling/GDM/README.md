@@ -106,12 +106,23 @@ pixi run -e gdl python network_dismantling/dismantler.py -l dataset/test_review/
 See the [main README](../../README.md#running-the-dismantler) for the options, the results, the plots and the tables.
 
 All the models are run, and the result is the best one for each network. The time for the prediction includes the features
-of the nodes. To run a single model, use the name of its architecture, i.e. the sizes of the convolutional layers (`CL`),
-their heads (`H`) and the sizes of the fully connected layers (`FL`):
+of the nodes.
+
+The hyperparameters of the models are parameters of GDM and CoreGDM: `conv_layers`, `heads` and `fc_layers` (the sizes of
+the convolutional layers, their heads and the sizes of the fully connected layers), `features`, `seed`, `learning_rate`,
+`weight_decay` and `num_epochs`. Those that are not set are chosen on each network, among the available models:
 
 ```bash
-... -H GDM:model=CL40_30_H5_5_FL100_100
+# The best of the models with these heads
+... -H GDM:heads=5_5
+# The best for each value: two results
+... -H GDM:heads=1_1,5_5
+# One model
+... -H GDM:conv_layers=50_50:heads=5_5:fc_layers=40_40_40
 ```
+
+They can be set for `GDMR` too, e.g. `GDMR:heads=5_5`. If no available model has the selected values, it is an error and
+nothing is run. The tables and the plots show as `GDM` the best of all the models in the results folder.
 
 ### Models
 
@@ -122,8 +133,9 @@ published ones. To use other models, e.g. those that you have trained, set their
 GDM_MODELS_FOLDER=<MODELS_FOLDER> pixi run -e gdl python network_dismantling/dismantler.py ... -o <RESULTS_FOLDER>
 ```
 
-The results only record the architecture of the model. Use another results folder for models with the same architecture
-but different weights, otherwise their runs are considered as already done.
+The results record the hyperparameters of the model, but not its weights. Use another results folder for models with the
+same hyperparameters but different weights, e.g. those trained on other networks, otherwise their runs are considered as
+already done.
 
 ## Training
 
@@ -136,15 +148,16 @@ First, compute the target. It is saved in a copy of the networks:
 pixi run -e gdl python -m network_dismantling.GDM.dataset_generator -l <NETWORKS_FOLDER> -o <TRAINING_FOLDER> -t 0.18 -j 8
 ```
 
-Then, train the models. Those already in the output folder are skipped, and without `-m` all the 612 architectures are
-trained:
+Then, train the models: one for each combination of the values. By default, they are the 612 of the papers. Those already
+in the output folder are skipped:
 
 ```bash
-pixi run -e gdl python -m network_dismantling.GDM.train -l <TRAINING_FOLDER> -o <MODELS_FOLDER> -m CL40_30_H5_5_FL100_100
+pixi run -e gdl python -m network_dismantling.GDM.train -l <TRAINING_FOLDER> -o <MODELS_FOLDER> \
+    --conv_layers 10_10 40_30 --heads 5_5 --fc_layers 100_100
 ```
 
-The options `--target`, `--num_epochs`, `--learning_rate`, `--weight_decay` and `--seed` have the values of the paper as
-default. See `--help` for the details.
+The options have the names of the parameters above. `--target`, `--num_epochs`, `--learning_rate`, `--weight_decay` and
+`--seed` have the values of the paper as default. See `--help` for the details.
 
 ## Issues
 

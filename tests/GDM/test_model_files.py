@@ -5,7 +5,8 @@ import pytest
 from graph_tool import Graph
 
 from network_dismantling.GDM.features import FEATURES, compute_features
-from network_dismantling.GDM.model_files import ModelConfig, default_models, find_models, published_grid
+from network_dismantling.GDM.model_files import ModelConfig, default_models, find_models, model_grid, parse_sizes
+from network_dismantling.registry import select_variants
 
 PUBLISHED_NAME = (
     "Fchi_degree_clustering_coefficient_degree_kcore_CL40_30_H5_5_FL100_100_1_CTrue_True_NS0.2_0.2_D0.3_0.3"
@@ -17,16 +18,25 @@ def test_the_name_of_a_file_gives_the_configuration_and_back():
     config = ModelConfig.from_file_stem(PUBLISHED_NAME)
 
     assert config == ModelConfig(conv_layers=(40, 30), heads=(5, 5), fc_layers=(100, 100))
-    assert config == ModelConfig.from_architecture("CL40_30_H5_5_FL100_100")
     assert config.file_stem == PUBLISHED_NAME
-    assert config.name == "CL40_30_H5_5_FL100_100"
+
+
+def test_the_parameters_give_the_configuration_and_back():
+    config = ModelConfig((40, 30), (5, 5), (100,), seed=3)
+
+    assert config.parameters == {
+        "conv_layers": "40_30", "heads": "5_5", "fc_layers": "100",
+        "features": "chi_degree_clustering_coefficient_degree_kcore",
+        "seed": 3, "learning_rate": 0.003, "weight_decay": 1e-5, "num_epochs": 50,
+    }
+    assert ModelConfig.from_parameters(**config.parameters) == config
 
 
 @pytest.mark.parametrize("other", [{"seed": 1}, {"num_epochs": 10}, {"learning_rate": 0.01}, {"features": ("degree",)}])
 def test_models_trained_in_another_way_have_another_name(other):
     config = ModelConfig((5,), (1,), (100,), **other)
 
-    assert config.name == config.file_stem
+    assert config.file_stem != ModelConfig((5,), (1,), (100,)).file_stem
     assert ModelConfig.from_file_stem(config.file_stem) == config
 
 
@@ -37,18 +47,43 @@ def test_other_files_are_not_models(stem):
 
 
 def test_wrong_architectures():
-    with pytest.raises(ValueError, match="not like"):
-        ModelConfig.from_architecture("CL5_FL100")
+    with pytest.raises(ValueError, match="'5,5' is not like 40_30"):
+        parse_sizes("5,5")
     with pytest.raises(ValueError, match="2 convolutional layers"):
-        ModelConfig.from_architecture("CL5_5_H1_FL100")
+        ModelConfig((5, 5), (1,), (100,))
 
 
 def test_the_published_grid():
-    grid = published_grid()
+    grid = model_grid()
 
     assert len(grid) == len(set(grid)) == 612
     # Some weights are in the repository, and all of them are recognised
     assert 0 < len(default_models()) <= len(find_models())
+
+
+def test_a_grid_only_has_the_models_that_exist():
+    grid = model_grid(conv_layers=[(5,), (5, 5)], heads=[(1,), (2,), (1, 1)], fc_layers=[(100,)], seed=[0, 1])
+
+    assert [(config.conv_layers, config.heads, config.seed) for config in grid] == [
+        ((5,), (1,), 0), ((5,), (1,), 1), ((5,), (2,), 0), ((5,), (2,), 1), ((5, 5), (1, 1), 0), ((5, 5), (1, 1), 1),
+    ]
+
+
+def test_the_models_can_be_chosen_by_their_parameters():
+    [best] = select_variants("GDM")
+    [some] = select_variants("GDM:heads=5_5")
+    [one] = select_variants("GDM:conv_layers=50_50:heads=5_5:fc_layers=40_40_40")[0].candidates
+
+    assert [ModelConfig.from_parameters(**variant.parameters) for variant in best.candidates] == default_models()
+    assert [variant.key for variant in some.candidates] == [
+        variant.key for variant in best.candidates if variant.parameters["heads"] == "5_5"
+    ]
+    assert [variant.parameters for variant in select_variants("GDMR:heads=5_5")[0].candidates] == [
+        variant.parameters for variant in some.candidates
+    ]
+    assert one.short_key == "GDM:conv_layers=50_50:fc_layers=40_40_40:heads=5_5"
+    with pytest.raises(ValueError, match="cannot be run with this combination"):
+        select_variants("GDM:conv_layers=50_50:heads=1")
 
 
 def test_another_folder_of_models(tmp_path, monkeypatch):
@@ -59,8 +94,9 @@ def test_another_folder_of_models(tmp_path, monkeypatch):
     for stem in (PUBLISHED_NAME, other.file_stem, "notes"):
         (tmp_path / f"{stem}.h5").touch()
 
-    assert set(find_models()) == {"CL40_30_H5_5_FL100_100", "CL3_H1_FL4"}
-    assert default_models() == ["CL40_30_H5_5_FL100_100"]
+    published = ModelConfig((40, 30), (5, 5), (100, 100))
+    assert set(find_models()) == {published, other}
+    assert default_models() == [published]
 
 
 def test_features():

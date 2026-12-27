@@ -405,12 +405,13 @@ The name of an algorithm means the whole method, as its authors made it. In Core
 `CoreGDM+none` to leave it out, and e.g. `CoreGDM+fewest_components` to try another one.
 
 The most common combinations have a name, e.g. `CollectiveInfluenceL2` for `CollectiveInfluence:l=2` and `GNDR` for
-`GND+smallest_component:order=degree:ties=index`.
+`GND+smallest_component:order=degree:ties=index`. Their other parameters can still be set, e.g. `GNDR:seed=1`.
 
 ### GDM and CoreGDM
 
 GDM and CoreGDM run all the available models, and their result is the best one for each network. The results of all the
-models are saved. A model can be chosen with e.g. `-H GDM:model=CL40_30_H5_5_FL100_100`.
+models are saved. The hyperparameters of the models are parameters too: e.g. `-H GDM:heads=5_5` is the best of the models
+with those heads.
 See the [Read-me of GDM](network_dismantling/GDM/README.md) for the models included here and for the training.
 
 ### Importing the results of the previous versions

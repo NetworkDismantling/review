@@ -176,6 +176,22 @@ class TestNames:
             "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree:target=threshold"
         ]
 
+    def test_the_other_parameters_of_a_name_can_be_set(self, put_back_last):
+        reinsertion = put_back_last.variant(count=1, order="degree", target="threshold")
+        declare_ranking(variants=[Variant("deep_r", {"depth": 2, "weight": 0.5}, reinsertion)])
+
+        assert keys(select_variants("deep_r:weight=1,0.5")) == [
+            "ranking:depth=2:weight=1.0+put_back_last:count=1:order=degree:target=threshold",
+            find_variant("deep_r").key,
+        ]
+        for text, message in [
+            ("deep_r:depth=1", "'depth' is already set by deep_r: use ranking instead"),
+            ("deep_r:dept=1", "ranking has no parameter 'dept'"),
+            ("deep_r:weight=1+put_back_last", "deep_r already has a reinsertion"),
+        ]:
+            with pytest.raises(ValueError, match=message):
+                select_variants(text)
+
     def test_default_labels(self, put_back_last):
         reinsertion = put_back_last.variant(count=1, order="degree", target="threshold")
         [named] = declare_ranking(variants=[Variant("best", {"depth": 1, "weight": 0.5}, reinsertion)]).variants
@@ -414,7 +430,7 @@ class TestBestOfAGrid:
 
     @pytest.fixture
     def tuned(self):
-        @dismantling_method(short_name="T", best_of="model",
+        @dismantling_method(short_name="T", best_of=["model"],
                             parameters={"model": Parameter(["late", "good"], choices=["late", "good", "early"])},
                             lcc_only=True,
                             variants=[Variant("Tuned", name="The best")])
@@ -448,14 +464,84 @@ class TestBestOfAGrid:
     def test_only_the_candidates_can_be_run(self, tuned):
         [best] = select_variants("tuned")
 
-        with pytest.raises(ValueError, match="run its candidates"):
+        with pytest.raises(ValueError, match="no value for: model. Run its candidates"):
             best.run(Graph(), stop_condition=1)
+
+    @pytest.fixture
+    def trained(self):
+        """Two parameters to tune, and a model for some of their values only. The last two are not run by default."""
+
+        @dismantling_method(
+            short_name="M",
+            parameters={
+                "layers": Parameter(["10", "10_10"], choices=["10", "10_10", "7"]),
+                "heads": Parameter(["1", "5", "1_1"], choices=["1", "5", "1_1", "2"]),
+                "seed": Parameter([0], choices=[0, 1]),
+                "target": [5],
+            },
+            best_of=["layers", "heads", "seed"],
+            combinations=[
+                {"layers": layers, "heads": heads, "seed": seed}
+                for layers, heads, seed in [
+                    ("10", "1", 0), ("10", "5", 0), ("10_10", "1_1", 0), ("10", "1", 1), ("7", "2", 0),
+                ]
+            ],
+        )
+        def trained(network, layers, heads, seed, target, **kwargs):
+            pass
+
+        return trained
+
+    @pytest.mark.parametrize("text, expected", [
+        ("trained", ["heads=1:layers=10", "heads=5:layers=10", "heads=1_1:layers=10_10"]),
+        ("trained:layers=10", ["heads=1:layers=10", "heads=5:layers=10"]),
+        ("trained:heads=5,1_1", ["heads=5:layers=10", "heads=1_1:layers=10_10"]),
+        ("trained:seed=1", ["heads=1:layers=10:seed=1"]),
+        # None of its values is a default one, but there is only one model like that
+        ("trained:layers=7", ["heads=2:layers=7"]),
+        ("trained:target=6:layers=10:heads=5", ["heads=5:layers=10:target=6"]),
+    ])
+    def test_only_the_combinations_that_exist_are_run(self, trained, text, expected):
+        assert [variant.short_key for variant in parse_variants([text])] == [f"trained:{values}" for values in expected]
+
+    def test_the_combinations_of_a_grid_that_do_not_exist_are_skipped(self, trained, caplog):
+        variants = parse_variants(["trained:layers=10,10_10:heads=5,1_1"])
+
+        assert [variant.short_key for variant in variants] == [
+            "trained:heads=5:layers=10", "trained:heads=1_1:layers=10_10",
+        ]
+        assert "skipped: trained:heads=1_1:layers=10:target=5, trained:heads=5:layers=10_10:target=5" in caplog.text
+
+    def test_a_combination_that_does_not_exist_is_an_error(self, trained):
+        with pytest.raises(ValueError, match="cannot be run with this combination of values: trained:heads=1_1:layers"):
+            parse_variants(["trained:layers=10:heads=1_1"])
+        with pytest.raises(ValueError, match="'3' is not one of: 0, 1"):
+            parse_variants(["trained:seed=3"])
+
+    def test_the_best_of_some_combinations_has_its_own_name(self, trained):
+        [some] = select_variants("trained:layers=10")
+
+        assert (some.short_key, some.short_name) == ("trained:layers=10", "M (layers=10)")
+        assert [variant.short_name for variant in some.candidates] == [
+            "M (layers=10) (heads=1)", "M (layers=10) (heads=5)",
+        ]
+
+    def test_wrong_combinations_are_rejected_when_the_method_is_registered(self):
+        def function(network, a, b):
+            pass
+
+        for combination, message in [({"a": 1}, "not of the parameters to tune"), ({"a": 1, "b": 3}, "greater than 2")]:
+            with pytest.raises(ValueError, match=message):
+                DismantlingMethod(function, "W", parameters={"a": [1], "b": Parameter([1], maximum=2)},
+                                  best_of=["a", "b"], combinations=[combination])
+        with pytest.raises(ValueError, match="must be a list"):
+            DismantlingMethod(function, "W", parameters={"a": [1], "b": [1]}, best_of="a")
 
     def test_the_choices_are_checked(self, tuned):
         with pytest.raises(ValueError, match="'other' is not one of: late, good, early"):
             select_variants("tuned:model=other")
         with pytest.raises(ValueError, match="no parameter 'depth'"):
-            dismantling_method(short_name="W", parameters={"model": ["a"]}, best_of="depth")(
+            dismantling_method(short_name="W", parameters={"model": ["a"]}, best_of=["depth"])(
                 lambda network, model: None
             )
 

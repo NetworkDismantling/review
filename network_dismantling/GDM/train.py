@@ -33,8 +33,27 @@ from network_dismantling.common.dataset_providers import init_network_provider
 from network_dismantling.common.logging import TqdmLoggingHandler
 from network_dismantling.GDM.features import compute_features
 from network_dismantling.GDM.inference import default_device, make_edge_index
-from network_dismantling.GDM.model_files import ModelConfig, published_grid
+from network_dismantling.GDM.model_files import (
+    CONV_LAYERS,
+    FC_LAYERS,
+    HEADS,
+    ModelConfig,
+    model_grid,
+    parse_sizes,
+)
 from network_dismantling.GDM.models import GAT_Model
+
+# Fields of the models that can be chosen: how to read them, their default values, and what they are.
+# The names are those of the parameters of the methods
+GRID_OPTIONS = {
+    "conv_layers": (parse_sizes, CONV_LAYERS, "Sizes of the convolutional layers, e.g. 40_30"),
+    "heads": (parse_sizes, HEADS, "Heads of the convolutional layers, e.g. 5_5"),
+    "fc_layers": (parse_sizes, FC_LAYERS, "Sizes of the fully connected layers, e.g. 100_100"),
+    "seed": (int, [ModelConfig.seed], "Random seed"),
+    "learning_rate": (float, [ModelConfig.learning_rate], "Learning rate"),
+    "weight_decay": (float, [ModelConfig.weight_decay], "Weight decay"),
+    "num_epochs": (int, [ModelConfig.num_epochs], "Number of epochs"),
+}
 
 
 @dataclass(frozen=True)
@@ -121,23 +140,16 @@ def save_weights(model: GAT_Model, path: Path) -> None:
 
 
 def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("dummy")) -> None:
-    configs = [
-        ModelConfig.from_architecture(
-            text, seed=args.seed, learning_rate=args.learning_rate, weight_decay=args.weight_decay,
-            num_epochs=args.num_epochs,
-        )
-        for text in args.models
-    ]
-    networks = load_training_networks(args.location, configs[0].features, args.target)
+    networks = load_training_networks(args.location, args.configs[0].features, args.target)
     device = default_device()
     # The networks are too small to share the work: more threads only make the training slower
     torch.set_num_threads(1)
-    logger.info(f"Training {len(configs)} models on {len(networks)} networks, on {device}")
+    logger.info(f"Training {len(args.configs)} models on {len(networks)} networks, on {device}")
 
-    for config in tqdm(configs, desc="Models"):
+    for config in tqdm(args.configs, desc="Models"):
         path = args.output / f"{config.file_stem}.h5"
         if path.exists():
-            logger.info(f"{config.name} was already trained. Skipping.")
+            logger.info(f"{path.name} was already trained. Skipping.")
             continue
         save_weights(train_model(config, networks, device, logger), path)
         logger.info(f"Saved {path}")
@@ -151,17 +163,17 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--location", type=Path, required=True, help="Directory of the training networks")
     parser.add_argument("-o", "--output", type=Path, required=True,
                         help="Directory of the weights. The models that it already contains are not trained again")
-    parser.add_argument("-m", "--models", nargs="+", default=published_grid(), metavar="ARCHITECTURE",
-                        help="Architectures to train: sizes of the convolutional layers, heads and sizes of the "
-                             "fully connected layers, e.g. CL40_30_H5_5_FL100_100 (default: the 612 of the papers)")
+    grid = parser.add_argument_group("models", "A model is trained for each combination of these values, if it has as "
+                                               "many convolutional layers as heads. By default, the 612 of the papers.")
+    for name, (parse, default, description) in GRID_OPTIONS.items():
+        grid.add_argument(f"--{name}", type=parse, nargs="+", default=default, metavar="VALUE", help=description)
     parser.add_argument("--target", default="t_0.18", help="Vertex property to learn (default: %(default)s)")
-    parser.add_argument("--num_epochs", type=int, default=ModelConfig.num_epochs, help="(default: %(default)s)")
-    parser.add_argument("--learning_rate", type=float, default=ModelConfig.learning_rate, help="(default: %(default)s)")
-    parser.add_argument("--weight_decay", type=float, default=ModelConfig.weight_decay, help="(default: %(default)s)")
-    parser.add_argument("--seed", type=int, default=ModelConfig.seed, help="(default: %(default)s)")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show the loss of each epoch")
 
     args = parser.parse_args()
+    args.configs = model_grid(**{name: getattr(args, name) for name in GRID_OPTIONS})
+    if not args.configs:
+        parser.error("no model has as many --conv_layers as --heads")
     logger = logging.getLogger(__name__)
     logger.setLevel(logging.DEBUG if args.verbose else logging.INFO)
 

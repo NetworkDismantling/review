@@ -72,7 +72,8 @@
 - GDM+R and CoreGDM+R keep the order chosen by the model, as in the 2023 results. Since June 2024 the nodes were sorted by degree.
 - They are computed like those of any other method, in about ten seconds for each model on the networks with a million nodes. The removals do not change, except among equally good nodes.
 - All the models are saved, and the best for each network is chosen when the results are read. The reinsertion is applied to every model, and no longer to the best 15 only: GDM+R and CoreGDM+R can only be equal or better.
-- The models are chosen with `GDM:model=...`, and `GDM_MODELS_FOLDER` sets another folder for the weights.
+- The hyperparameters of the models are parameters of the methods: e.g. `GDM:heads=5_5` is the best of the models with those heads, and `GDM:conv_layers=50_50:heads=5_5:fc_layers=40_40_40` is one model.
+- `GDM_MODELS_FOLDER` sets another folder for the weights.
 - The prediction time includes the features of the nodes.
 - `GDM/dataset_generator.py` and `GDM/train.py` compute the training targets and train the models. The brute force is compiled, and gives the published targets. `brute_force/` was removed.
 

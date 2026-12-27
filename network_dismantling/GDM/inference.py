@@ -122,7 +122,7 @@ def prepare_input(network: Graph, features: Sequence[str], two_core_only: bool, 
 @torch.inference_mode()
 def predict(
         network: Graph,
-        model: str,
+        config: ModelConfig,
         two_core_only: bool = False,
         logger: logging.Logger = logging.getLogger("dummy"),
 ) -> Tuple[np.ndarray, float]:
@@ -130,7 +130,7 @@ def predict(
 
     Args:
         network: The network.
-        model: Name of the model. See :mod:`network_dismantling.GDM.model_files`.
+        config: The model. Its weights must be available.
         two_core_only: Whether to consider only the 2-core.
         logger: Logger instance.
 
@@ -139,12 +139,11 @@ def predict(
         include the time to compute the features, even if they were already known, and not the time
         to load the model.
     """
-    path = find_models()[model]
+    path = find_models()[config]
     device = default_device()
-    features = ModelConfig.from_file_stem(path.stem).features
     scores = np.zeros(network.num_vertices(), dtype=np.float32)
 
-    model_input = prepare_input(network, features, two_core_only, device)
+    model_input = prepare_input(network, config.features, two_core_only, device)
     if len(model_input.x) == 0:
         return scores, model_input.preparation_time
 
@@ -152,6 +151,6 @@ def predict(
     start_time = perf_counter()
     scores[model_input.vertices] = module(model_input.x, model_input.edge_index).cpu().numpy()
     elapsed = model_input.preparation_time + perf_counter() - start_time
-    logger.debug(f"{model} scored {len(model_input.vertices)} nodes in {elapsed:.2f} s, on {device}")
+    logger.debug(f"{config.architecture} scored {len(model_input.vertices)} nodes in {elapsed:.2f} s, on {device}")
 
     return scores, elapsed

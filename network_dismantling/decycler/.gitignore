@@ -6,7 +6,7 @@ cmake-build-debug/
 
 decycler
 reverse-greedy
-gnp.py
+*.o
 
 # Ignore duplicate license
 COPYING

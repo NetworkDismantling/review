@@ -66,6 +66,14 @@
 - If a component cannot be split, GND reports an error. Before, the target was reached by removing other nodes by index. It happens when the target is of a few nodes.
 - The seed of GND is a parameter, e.g. `-H GND:seed=1,2,3`, as well as the number of runs of EGND, e.g. `-H EGND:runs=100`. The old results of GND are imported as `GND:seed=1`: they used that seed, with the old random engine.
 
+## Min-Sum
+
+- Min-Sum (MS) is a compiled module, and no longer three separate programs. It removes the same nodes as the original code, with and without the reinsertion (`MSR`).
+- The random numbers and the rounding are those of the published results, computed on Linux and on processors with fused multiply-add. Before, they depended on the computer, and some of the nodes with them.
+- The seed is a parameter, e.g. `-H MS:seed=1,2,3`. The default is 1, that the original program uses without choosing it: the old results are imported as `MS:seed=1` and `MSR:seed=1`.
+- `MSR` puts back the nodes starting from all those chosen by Min-Sum, as its authors do. `MS+smallest_component` is another method: it starts from the run of `MS`, that ends when the target is reached.
+- If the algorithm does not find a network without cycles, the run fails with an error.
+
 ## Results of GDM and CoreGDM
 
 - The custom GAT layer works again with PyG >= 2.5, which silently swapped the two attention vectors.

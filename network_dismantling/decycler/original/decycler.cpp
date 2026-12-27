@@ -50,6 +50,10 @@
 using namespace boost;
 using namespace std;
 
+// In random_engine.cpp
+void ndbench_seed(unsigned);
+void ndbench_shuffle(vector<int> &);
+
 namespace params {
 
     int depth = 20;
@@ -444,7 +448,7 @@ void converge(bool output = true) {
     for (unsigned i = 0; i < num_vertices(g); ++i)
         permutation[i] = i;
     do {
-        random_shuffle(permutation.begin(), permutation.end());
+        ndbench_shuffle(permutation);
         rein = beta_param * ite;
         err = 0;
         unsigned ng = num_vertices(g);
@@ -590,6 +594,7 @@ po::variables_map parse_command_line(int ac, char **av) {
             ("noise,r", po::value<real_t>(&noise)->default_value(noise), "sets noise")
             ("seed,s", po::value<unsigned>(), "sets instance seed")
             ("mseed,z", po::value<unsigned>(), "sets messages seed")
+            ("order-seed", po::value<unsigned>()->default_value(1), "sets the seed of the order of the updates")
             ("output,o", "outputs optimal seeds to std output")
             ("fields,F", "output fields on convergence")
             ("times,T", "output times on convergence")
@@ -612,6 +617,8 @@ po::variables_map parse_command_line(int ac, char **av) {
         unsigned s = vm["mseed"].as<unsigned>();
         mes_gen.seed(s);
     }
+
+    ndbench_seed(vm["order-seed"].as<unsigned>());
 
     if (vm.count("help")) {
         cerr << desc << "\n";

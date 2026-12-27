@@ -1,7 +1,6 @@
 import heapq
 import sys
 
-
 # quick and dirty graph implementation: removed nodes are just flagged
 
 
@@ -48,19 +47,20 @@ N = G.size()
 S = [0] * len(G.V)
 
 
-def size(i, j):
-    if not G.present[i]:
-        return 0
-    if S[i] != 0:
-        # print("# the graph is NOT acyclic")
-        # exit()
-        print(i, S[i], j)
-        exit("the graph is NOT acyclic")
-    S[i] = 1 + sum(size(k, i) for k in G.V[i] if (k != j and G.present[k]))
-    return S[i]
+# It was recursive: too deep for the trees of large networks
+def size(root):
+    tree = [(root, None)]
+    for i, parent in tree:
+        if S[i] != 0:
+            exit("the graph is NOT acyclic")
+        S[i] = 1
+        tree += [(k, i) for k in G.V[i] if (k != parent and G.present[k])]
+    for i, parent in reversed(tree[1:]):
+        S[parent] += S[i]
+    return S[root]
 
 
-H = [(-size(i, None), i) for i in range(len(G.V)) if G.present[i] and not S[i]]
+H = [(-size(i), i) for i in range(len(G.V)) if G.present[i] and not S[i]]
 
 Ncc = len(H)
 # print("# N:", N, "Ncc:", Ncc, "M:", G.M)

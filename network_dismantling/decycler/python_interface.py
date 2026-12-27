@@ -1,160 +1,83 @@
 import logging
-from subprocess import run
-from tempfile import NamedTemporaryFile
-from typing import List
 
-from graph_tool.all import Graph
+import numpy as np
+from graph_tool import Graph
 
-from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
-from network_dismantling.common.logging.pipe import LogPipe
+from network_dismantling.common.core import to_core_graph
+from network_dismantling.common.dismantlers import dismantler_wrapper
+from network_dismantling.common.reinsertion import removal_scores
+from network_dismantling.decycler._native import min_sum
+from network_dismantling.greedy_reinsertion import ReinsertionCriterion, greedy_reinsertion
+from network_dismantling.registry import Parameter
 
-cd_cmd = "cd network_dismantling/decycler/ && "
-executable = "decycler"
-reverse_greedy_executable = "reverse-greedy"
-
-
-# TODO avoid re-running the same code for MS+R and use the dependency system
-
-def _decycler(network: Graph,
-              stop_condition: int,
-              reinsertion: bool,
-              logger: logging.Logger = logging.getLogger("dummy"),
-              **kwargs):
-    import numpy as np
-
-    network_type = "D" if network.is_directed() else "E"
-
-    static_id = network.vertex_properties["static_id"]
-
-    nodes = []
-
-    with (
-        NamedTemporaryFile("w+",
-                           # delete=False,
-                           ) as network_fd,
-        NamedTemporaryFile("w+",
-                           # delete=False,
-                           ) as seeds_fd,
-        NamedTemporaryFile("w+",
-                           # delete=False,
-                           ) as broken_fd,
-        NamedTemporaryFile("w+",
-                           # delete=False,
-                           ) as output_fd,
-        LogPipe(logger=logger,
-                level=logging.INFO,
-                ) as stdout_pipe,
-        LogPipe(logger=logger,
-                level=logging.ERROR,
-                ) as stderr_pipe
-    ):
-
-        network_path = network_fd.name
-        seeds_path = seeds_fd.name
-        broken_path = broken_fd.name
-        output_path = output_fd.name
-
-        for edge in network.edges():
-            if edge.source() != edge.target():
-                network_fd.write(
-                    f"{network_type} "
-                    f"{static_id[edge.source()] + 1} "
-                    f"{static_id[edge.target()] + 1}\n"
-                )
-        network_fd.flush()
-
-        cmds = [
-            "make",
-
-            f"cat {network_path} | ./{executable} -o > {seeds_path}",
-
-            f"(cat {network_path} {seeds_path}) | "
-            f"python treebreaker.py {stop_condition} > {broken_path}",
-        ]
-
-        output: List[NamedTemporaryFile]
-        if reinsertion is True:
-            cmds.append(
-                f"(cat {network_path} {seeds_path} {broken_path}) | "
-                f"./{reverse_greedy_executable} --threshold {stop_condition} > {output_path}"
-            )
-
-            output = [output_fd]
-        else:
-            output = [seeds_fd, broken_fd]
-
-        for cmd in cmds:
-            try:
-                logger.debug(f"Running command: {cd_cmd + cmd}")
-                run(cd_cmd + cmd,
-                    shell=True,
-                    stdout=stdout_pipe,
-                    stderr=stderr_pipe,
-                    text=True,
-                    check=True,
-                    )
-
-            # except CalledProcessError as e:
-            #     logger.error(f"ERROR while running cmd {cmd}: {e}", exc_info=True)
-            #     raise e
-
-            except Exception as e:
-                logger.error(f"ERROR while running cmd {cmd}: {e}", exc_info=True)
-
-                # raise RuntimeError("ERROR! {}".format(e))
-                raise e
-
-        # Iterate over seeds
-        for tmp_file in output:
-            tmp_file.seek(0)
-
-            for line in tmp_file.readlines():
-                line = line.strip().split(" ")
-
-                node_type, seed = line[0], line[1]
-
-                if node_type != "S":
-                    continue
-                    # raise ValueError(f"Unexpected output: {line}")
-
-                nodes.append(seed)
-
-    output = np.zeros(network.num_vertices())
-
-    for n, p in zip(nodes, list(reversed(range(1, len(nodes) + 1)))):
-        output[int(n) - 1] = p
-
-    return output
-
-
-method_info = {
-    # "name": "MinSum",
-    # "description": "MinSum",
-    # "module": "decycler",
-    "source": "https://github.com/abraunst/decycler",
-}
+SOURCE = "https://github.com/abraunst/decycler"
+# The program of the authors does not choose a seed: this is the default one of rand()
+AUTHORS_SEED = 1
+# For the generator 0 is the same as 1
+PARAMETERS = {"seed": Parameter([AUTHORS_SEED], minimum=1, maximum=2 ** 32 - 1)}
 
 
 @dismantling_method(
     name="Min-Sum",
     short_name="MS",
     plot_color="#98df8a",
-    includes_reinsertion=False,
-    **method_info,
+    source=SOURCE,
+    parameters=PARAMETERS,
 )
 @dismantler_wrapper
-def MS(network, **kwargs):
-    return _decycler(network, reinsertion=False, **kwargs)
+def MS(network: Graph, stop_condition: int, seed: int, **kwargs) -> np.ndarray:
+    """Min-Sum: remove the nodes that break all the cycles, by index, then those that break the trees left.
+
+    The algorithm is in ``native/min_sum.cpp``. It gives the same removals as the original code, in
+    ``original/``.
+
+    Args:
+        network: The network.
+        stop_condition: Target size of the LCC.
+        seed: Seed of the order in which the nodes exchange their messages.
+
+    Returns:
+        The scores of the vertices: the highest is removed first, 0 is not removed.
+
+    Raises:
+        RuntimeError: If the algorithm does not converge to a network without cycles.
+    """
+    removed = min_sum(to_core_graph(network), stop_condition, seed)
+
+    return removal_scores(network, removed, reinserted=[], order="original")
 
 
 @dismantling_method(
     name="Min-Sum + Reinsertion",
     short_name="MS +R",
     plot_color="#2ca02c",
+    source=SOURCE,
+    parameters=PARAMETERS,
     includes_reinsertion=True,
-    **method_info,
 )
 @dismantler_wrapper
-def MSR(network, **kwargs):
-    return _decycler(network, reinsertion=True, **kwargs)
+def MSR(network: Graph,
+        stop_condition: int,
+        seed: int,
+        logger: logging.Logger = logging.getLogger("dummy"),
+        **kwargs) -> np.ndarray:
+    """Min-Sum, with the reinsertion of its authors.
+
+    The reinsertion starts from all the nodes that Min-Sum chooses. A run of `MS` ends when the target is
+    reached, often before breaking all the cycles: ``MS+smallest_component`` starts from fewer nodes, and is
+    another method, that usually removes more nodes.
+
+    See `MS` for the arguments and the errors.
+
+    Returns:
+        The scores of the vertices: the highest is removed first, 0 is not removed.
+    """
+    graph = to_core_graph(network)
+    removed = min_sum(graph, stop_condition, seed)
+    removed.sort()  # The nodes left are removed by index, and the ties are solved in the same way
+    # The components must be smaller than the target, as in the reinsertion methods
+    reinserted = greedy_reinsertion(graph, removed, stop_condition - 1, ReinsertionCriterion.SMALLEST_COMPONENT)
+    logger.debug(f"Min-Sum chose {len(removed)} nodes and put {len(reinserted)} back")
+
+    return removal_scores(network, removed, reinserted, order="original")

@@ -58,6 +58,10 @@ LEGACY_NAMES = {
     # The seed was that of the default random engine of the compiler, which was used before std::mt19937
     "GND": "GND:seed=1",
     "GNDR": "GND:seed=1+smallest_component:order=degree:target=threshold:ties=index",
+    # The default seed of rand(). The rounding depended on the processor: with fused multiply-add the removals
+    # are the same as those of the current method
+    "MS": "MS:seed=1",
+    "MSR": "MSR:seed=1",
 }
 # Parameters whose value was not saved. The runs are stored without them, and do not count as those of the
 # current method. The seed of Explosive Immunization was the time at which it was run

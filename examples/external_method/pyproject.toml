@@ -1,0 +1,24 @@
+# Template of a method in its own repository, with its own license and dependencies.
+#
+#   pip install --no-build-isolation .
+#
+# in the environment where network-dismantling-bench is installed: the method is then available like
+# the others, e.g. `-H neighbor_degree`. Nothing of the main package is changed or compiled again.
+[build-system]
+# Without C++ code any other backend is fine, and CMakeLists.txt is not needed
+requires = ["scikit-build-core>=1.2", "nanobind>=3.1", "network-dismantling-bench"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "ndbench-example"
+version = "0.1.0"
+description = "Example of a method for network-dismantling-bench"
+requires-python = ">=3.14"
+dependencies = ["network-dismantling-bench"]
+
+# The modules that define the methods, whatever the name on the left
+[project.entry-points."ndbench.methods"]
+example = "ndbench_example.python_interface"
+
+[tool.scikit-build]
+wheel.packages = ["ndbench_example"]

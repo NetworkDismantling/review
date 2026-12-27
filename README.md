@@ -476,6 +476,7 @@ If a part is in C++, put its sources in the _native/_ folder of the algorithm, w
 _native/module.cpp_: they are compiled by `pixi run install-local` as the module `_native` of that folder. They can use the
 graph, the components and the dismantlers of the C++ library in _src/core/_, which does not have to be changed. See
 _network_dismantling/CI/_ for an example.
+If the license of the algorithm does not allow linking that library, see _network_dismantling/decycler/_.
 
 ### Algorithms in another repository
 

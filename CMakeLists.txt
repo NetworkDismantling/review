@@ -6,6 +6,8 @@
 #
 # A new method does not need any change here: its sources are found in its own folder. Methods can also
 # be compiled in another repository, with the files that are installed: see examples/external_method.
+# The exceptions are the methods that cannot use the core, e.g. for their license: they define the target
+# <method>_native in native/CMakeLists.txt.
 cmake_minimum_required(VERSION 4.0)
 project(network_dismantling LANGUAGES CXX)
 
@@ -63,8 +65,12 @@ foreach(module_file IN LISTS module_files)
     cmake_path(GET native_folder PARENT_PATH method_folder)
     cmake_path(GET method_folder FILENAME method)
 
-    file(GLOB sources CONFIGURE_DEPENDS ${native_folder}/*.cpp)
-    ndbench_add_module(${method}_native ${sources})
+    if(EXISTS ${native_folder}/CMakeLists.txt)
+        add_subdirectory(${native_folder})
+    else()
+        file(GLOB sources CONFIGURE_DEPENDS ${native_folder}/*.cpp)
+        ndbench_add_module(${method}_native ${sources})
+    endif()
     set_target_properties(${method}_native PROPERTIES
         OUTPUT_NAME _native
         # Every module has the same name

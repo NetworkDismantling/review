@@ -212,6 +212,7 @@ CMakeLists.txt
 # Needed to build the native extensions from a clean clone
 !/CMakeLists.txt
 !/examples/external_method/CMakeLists.txt
+!/network_dismantling/*/native/CMakeLists.txt
 
 # Xcode
 *.dSYM/

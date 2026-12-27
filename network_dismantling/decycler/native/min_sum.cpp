@@ -1,7 +1,7 @@
 // Part of the Network Dismantling review. SPDX-License-Identifier: GPL-2.0-only
 //
 // Derived from the code of Alfredo Braunstein (see LICENSE and original/). Written again: the algorithm
-// and its output are the same.
+// and its output are the same. It must not use the C++ core, which has another license: see CMakeLists.txt.
 #include "min_sum.hpp"
 
 #include <algorithm>
@@ -9,16 +9,16 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
-
-#include <ndbench/components.hpp>
-#include <ndbench/forest.hpp>
 
 #include "random.hpp"
 
-namespace ndbench {
+namespace min_sum {
 
 namespace {
+
+using Node = std::int32_t;
 
 // Defaults of the program of the authors. Its noise is left out, because it is never added: the program
 // does it before the nodes exist
@@ -44,10 +44,38 @@ struct Message {
 /// The larger of the two. Unlike std::max, it is a value: the compiler can use vector instructions.
 float larger(float a, float b) { return a < b ? b : a; }
 
+/// The neighbors of each node, without loops and parallel edges, in the order of the edges.
+std::vector<std::vector<Node>> neighbor_lists(std::int64_t num_nodes, std::span<const std::int64_t> endpoints) {
+    if (num_nodes < 0 || num_nodes >= std::numeric_limits<Node>::max()) {
+        throw std::invalid_argument("invalid number of nodes");
+    }
+    std::vector<std::vector<Node>> neighbors(static_cast<std::size_t>(num_nodes));
+    for (std::size_t i = 0; i + 1 < endpoints.size(); i += 2) {
+        const std::int64_t source = endpoints[i];
+        const std::int64_t target = endpoints[i + 1];
+        if (std::min(source, target) < 0 || std::max(source, target) >= num_nodes) {
+            throw std::invalid_argument("the endpoint of an edge is not a node of the network");
+        }
+        if (source == target) continue;
+        neighbors[source].push_back(static_cast<Node>(target));
+        neighbors[target].push_back(static_cast<Node>(source));
+    }
+
+    std::vector<Node> last_seen_by(neighbors.size(), -1);
+    for (std::size_t node = 0; node < neighbors.size(); ++node) {
+        std::erase_if(neighbors[node], [&](Node neighbor) {
+            const bool is_repeated = last_seen_by[neighbor] == static_cast<Node>(node);
+            last_seen_by[neighbor] = static_cast<Node>(node);
+            return is_repeated;
+        });
+    }
+    return neighbors;
+}
+
 /// The 2-core, with the messages between its nodes.
 class MinSum {
 public:
-    explicit MinSum(const Graph& graph) { build_core(graph.simplified()); }
+    explicit MinSum(const std::vector<std::vector<Node>>& network) { build_core(network); }
 
     std::vector<std::int64_t> run(std::uint32_t seed) {
         if (nodes_.empty()) return {};
@@ -83,13 +111,13 @@ private:
 
     [[nodiscard]] std::size_t degree(Node node) const { return offsets_[node + 1] - offsets_[node]; }
 
-    void build_core(const Graph& graph) {
-        const auto num_nodes = static_cast<Node>(graph.num_nodes());
-        std::vector<Node> degrees(graph.num_nodes());
-        std::vector<bool> in_core(graph.num_nodes(), true);
+    void build_core(const std::vector<std::vector<Node>>& network) {
+        const auto num_nodes = static_cast<Node>(network.size());
+        std::vector<Node> degrees(network.size());
+        std::vector<bool> in_core(network.size(), true);
         std::vector<Node> leaving;
         for (Node node = 0; node < num_nodes; ++node) {
-            degrees[node] = static_cast<Node>(graph.neighbors(node).size());
+            degrees[node] = static_cast<Node>(network[node].size());
             if (degrees[node] <= 1) {
                 in_core[node] = false;
                 leaving.push_back(node);
@@ -98,7 +126,7 @@ private:
         while (!leaving.empty()) {
             const Node node = leaving.back();
             leaving.pop_back();
-            for (const Node neighbor : graph.neighbors(node)) {
+            for (const Node neighbor : network[node]) {
                 if (in_core[neighbor] && --degrees[neighbor] <= 1) {
                     in_core[neighbor] = false;
                     leaving.push_back(neighbor);
@@ -106,7 +134,7 @@ private:
             }
         }
 
-        std::vector<Node> index(graph.num_nodes(), kOutside);
+        std::vector<Node> index(network.size(), kOutside);
         for (Node node = 0; node < num_nodes; ++node) {
             if (!in_core[node]) continue;
             index[node] = static_cast<Node>(nodes_.size());
@@ -128,7 +156,7 @@ private:
         std::vector<std::size_t> next(offsets_.begin(), offsets_.end() - 1);
         neighbors_.resize(offsets_.back());
         for (std::size_t node = 0; node < nodes_.size(); ++node) {
-            for (const Node neighbor : graph.neighbors(nodes_[node])) {
+            for (const Node neighbor : network[nodes_[node]]) {
                 if (neighbor < nodes_[node] || !in_core[neighbor]) continue;
                 const std::size_t there = next[node]++;
                 const std::size_t back = next[index[neighbor]]++;
@@ -293,34 +321,9 @@ private:
 
 }  // namespace
 
-std::vector<std::int64_t> decycling_set(const Graph& graph, std::uint32_t seed) {
-    return MinSum(graph).run(seed);
+std::vector<std::int64_t> decycling_set(std::int64_t num_nodes, std::span<const std::int64_t> endpoints,
+                                        std::uint32_t seed) {
+    return MinSum(neighbor_lists(num_nodes, endpoints)).run(seed);
 }
 
-std::vector<std::int64_t> min_sum(const Graph& graph, std::int64_t max_component_size,
-                                  std::uint32_t seed) {
-    std::vector<std::int64_t> removed = decycling_set(graph, seed);
-    std::vector<bool> is_removed(graph.num_nodes(), false);
-    Components components(graph);
-    for (const std::int64_t node : removed) {
-        is_removed[node] = true;
-        components.remove(static_cast<Node>(node));
-    }
-
-    std::vector<std::int64_t> breaking;
-    try {
-        breaking = tree_breaking_order(graph.simplified(), is_removed, 1);
-    } catch (const std::invalid_argument&) {
-        throw std::runtime_error("Min-Sum did not find a solution: there still are cycles");
-    }
-    for (const std::int64_t node : breaking) {
-        const std::int64_t size = components.lcc_size();
-        if (size <= 1) break;  // Nothing left to break: the original program gives no node either
-        components.remove(static_cast<Node>(node));
-        removed.push_back(node);
-        if (size <= max_component_size) break;
-    }
-    return removed;
-}
-
-}  // namespace ndbench
+}  // namespace min_sum

@@ -8,6 +8,7 @@ try:
     from network_dismantling._core import (
         Components,
         lcc_threshold_dismantler,
+        tree_breaking_order,
         two_core_threshold_dismantler,
     )
     from network_dismantling._core import Graph as CoreGraph
@@ -22,6 +23,7 @@ __all__ = [
     "CoreGraph",
     "lcc_threshold_dismantler",
     "to_core_graph",
+    "tree_breaking_order",
     "two_core_threshold_dismantler",
 ]
 

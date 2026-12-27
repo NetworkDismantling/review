@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include <ndbench/components.hpp>
 #include <ndbench/dismantlers.hpp>
+#include <ndbench/forest.hpp>
 #include <ndbench/graph.hpp>
 #include <ndbench/python.hpp>
 
@@ -36,6 +38,20 @@ nb::tuple run_dismantler(const ndbench::Graph& graph, ndbench::NodeArray order,
                           ndbench::to_numpy(std::move(removals.slcc_sizes)));
 }
 
+auto tree_breaking_order(const ndbench::Graph& graph, ndbench::NodeArray removed,
+                         std::int64_t max_component_size) {
+    std::vector<bool> is_removed(graph.num_nodes(), false);
+    for (std::size_t i = 0; i < removed.size(); ++i) {
+        const std::int64_t node = removed.data()[i];
+        if (node < 0 || static_cast<std::size_t>(node) >= is_removed.size()) {
+            throw nb::index_error("the node does not exist");
+        }
+        is_removed[node] = true;
+    }
+    return ndbench::to_numpy(ndbench::without_gil(
+        [&] { return ndbench::tree_breaking_order(graph, is_removed, max_component_size); }));
+}
+
 }  // namespace
 
 NB_MODULE(_core, m) {
@@ -52,7 +68,9 @@ NB_MODULE(_core, m) {
             "num_nodes"_a, "edges"_a,
             "Build the graph from an (M, 2) array. Self-loops and parallel edges are accepted.")
         .def_prop_ro("num_nodes", &ndbench::Graph::num_nodes)
-        .def_prop_ro("num_edges", &ndbench::Graph::num_edges);
+        .def_prop_ro("num_edges", &ndbench::Graph::num_edges)
+        .def("simplified", &ndbench::Graph::simplified,
+             "The graph without self-loops and parallel edges.");
 
     nb::class_<ndbench::Components>(
         m, "Components",
@@ -96,4 +114,10 @@ NB_MODULE(_core, m) {
         "largest component of the 2-core. The order must have all the nodes of the initial 2-core.\n"
         "Then the largest tree is broken at its centroid, whatever the order.\n\n"
         "The arguments and the arrays returned are those of lcc_threshold_dismantler.");
+
+    m.def("tree_breaking_order", &tree_breaking_order, "graph"_a, "removed"_a, "max_component_size"_a,
+          "Order that breaks the largest tree first, at its centroid.\n\n"
+          "The removed nodes are not in the forest. Return all the others: first those that break it into\n"
+          "components not larger than max_component_size, then the rest by index. Raise ValueError if\n"
+          "there is a cycle: self-loops and parallel edges are cycles.");
 }

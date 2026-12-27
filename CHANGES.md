@@ -73,6 +73,7 @@
 - The seed is a parameter, e.g. `-H MS:seed=1,2,3`. The default is 1, that the original program uses without choosing it: the old results are imported as `MS:seed=1` and `MSR:seed=1`.
 - `MSR` puts back the nodes starting from all those chosen by Min-Sum, as its authors do. `MS+smallest_component` is another method: it starts from the run of `MS`, that ends when the target is reached.
 - If the algorithm does not find a network without cycles, the run fails with an error.
+- The compiled module of Min-Sum is GPLv2 only, as the code it derives from. It is independent of the C++ core, which is GPLv3 and breaks the remaining trees with its own implementation.
 
 ## Results of GDM and CoreGDM
 

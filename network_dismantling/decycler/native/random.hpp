@@ -1,4 +1,4 @@
-// Part of the Network Dismantling review. SPDX-License-Identifier: GPL-3.0-or-later
+// Part of the Network Dismantling review. SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
 #include <array>
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace ndbench {
+namespace min_sum {
 
 /// The numbers of rand() in the GNU C library, after srand(seed).
 ///
@@ -50,4 +50,4 @@ void shuffle(std::vector<T>& values, LinuxRandom& random) {
     }
 }
 
-}  // namespace ndbench
+}  // namespace min_sum

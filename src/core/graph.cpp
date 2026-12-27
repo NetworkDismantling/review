@@ -4,6 +4,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace ndbench {
 
@@ -33,6 +34,24 @@ Graph::Graph(std::int64_t num_nodes, std::span<const std::int64_t> endpoints) {
         targets_[next[source]++] = static_cast<Node>(target);
         targets_[next[target]++] = static_cast<Node>(source);
     }
+}
+
+Graph Graph::simplified() const {
+    std::vector<std::size_t> offsets;
+    std::vector<Node> targets;
+    offsets.reserve(offsets_.size());
+    offsets.push_back(0);
+    std::vector<Node> last_source(num_nodes(), -1);
+    for (Node node = 0; node < static_cast<Node>(num_nodes()); ++node) {
+        last_source[node] = node;
+        for (const Node neighbor : neighbors(node)) {
+            if (last_source[neighbor] == node) continue;
+            last_source[neighbor] = node;
+            targets.push_back(neighbor);
+        }
+        offsets.push_back(targets.size());
+    }
+    return {std::move(offsets), std::move(targets)};
 }
 
 }  // namespace ndbench

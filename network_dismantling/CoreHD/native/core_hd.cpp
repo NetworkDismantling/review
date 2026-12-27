@@ -6,42 +6,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <span>
 
 #include "random.hpp"
 
 namespace ndbench {
 
 namespace {
-
-/// The network without self-loops and parallel edges. The neighbors keep their order.
-class SimpleNetwork {
-public:
-    explicit SimpleNetwork(const Graph& graph) {
-        const auto num_nodes = static_cast<Node>(graph.num_nodes());
-        offsets_.reserve(graph.num_nodes() + 1);
-        offsets_.push_back(0);
-        std::vector<Node> last_source(graph.num_nodes(), -1);
-        for (Node node = 0; node < num_nodes; ++node) {
-            last_source[node] = node;
-            for (const Node neighbor : graph.neighbors(node)) {
-                if (last_source[neighbor] == node) continue;
-                last_source[neighbor] = node;
-                targets_.push_back(neighbor);
-            }
-            offsets_.push_back(targets_.size());
-        }
-    }
-
-    [[nodiscard]] Node num_nodes() const noexcept { return static_cast<Node>(offsets_.size() - 1); }
-    [[nodiscard]] std::span<const Node> neighbors(Node node) const noexcept {
-        return {targets_.data() + offsets_[node], targets_.data() + offsets_[node + 1]};
-    }
-
-private:
-    std::vector<std::size_t> offsets_;
-    std::vector<Node> targets_;
-};
 
 /// The generator with the seed of the authors, after the numbers that they discard.
 RandomGenerator random_generator() {
@@ -56,12 +26,12 @@ RandomGenerator random_generator() {
 /// The nodes with at least two neighbors among themselves.
 class TwoCore {
 public:
-    explicit TwoCore(const SimpleNetwork& network)
+    explicit TwoCore(const Graph& network)
         : network_(network), degree_(network.num_nodes()), contains_(network.num_nodes(), true) {
-        for (Node node = 0; node < network.num_nodes(); ++node) {
+        for (Node node = 0; node < static_cast<Node>(network.num_nodes()); ++node) {
             degree_[node] = static_cast<Node>(network.neighbors(node).size());
         }
-        for (Node node = 0; node < network.num_nodes(); ++node) {
+        for (Node node = 0; node < static_cast<Node>(network.num_nodes()); ++node) {
             if (contains_[node] && degree_[node] <= 1) remove(node);
         }
     }
@@ -87,20 +57,20 @@ public:
     }
 
 private:
-    const SimpleNetwork& network_;
+    const Graph& network_;
     std::vector<Node> degree_;
     std::vector<bool> contains_;
     std::vector<Node> leaving_;
 };
 
 /// Remove the nodes with the highest degree in the 2-core, until there are no more cycles.
-void remove_cycles(const SimpleNetwork& network, std::vector<std::int64_t>& removed) {
+void remove_cycles(const Graph& network, std::vector<std::int64_t>& removed) {
     TwoCore core(network);
     RandomGenerator random = random_generator();
 
     // The order of these nodes decides which one is chosen: it must change as in the original code
     std::vector<Node> nodes;
-    for (Node node = 0; node < network.num_nodes(); ++node) {
+    for (Node node = 0; node < static_cast<Node>(network.num_nodes()); ++node) {
         if (core.contains(node)) nodes.push_back(node);
     }
     std::vector<Node> candidates;
@@ -140,7 +110,7 @@ void remove_cycles(const SimpleNetwork& network, std::vector<std::int64_t>& remo
 /// Break the trees of a forest that are larger than the target.
 class TreeBreaker {
 public:
-    TreeBreaker(const SimpleNetwork& network, const std::vector<std::int64_t>& removed)
+    TreeBreaker(const Graph& network, const std::vector<std::int64_t>& removed)
         : network_(network),
           is_removed_(network.num_nodes(), false),
           last_visit_(network.num_nodes(), 0),
@@ -151,7 +121,7 @@ public:
 
     void run(std::int64_t max_component_size, std::vector<std::int64_t>& removed) {
         std::vector<bool> is_done(network_.num_nodes(), false);
-        for (Node start = 0; start < network_.num_nodes(); ++start) {
+        for (Node start = 0; start < static_cast<Node>(network_.num_nodes()); ++start) {
             while (!is_removed_[start] && !is_done[start]) {
                 visit_tree(start);
                 if (static_cast<std::int64_t>(tree_.size()) <= max_component_size) {
@@ -223,7 +193,7 @@ private:
         return best;
     }
 
-    const SimpleNetwork& network_;
+    const Graph& network_;
     std::vector<bool> is_removed_;
     std::vector<Node> tree_;
     std::vector<std::int64_t> last_visit_;
@@ -237,7 +207,7 @@ private:
 }  // namespace
 
 std::vector<std::int64_t> core_hd(const Graph& graph, std::int64_t max_component_size) {
-    const SimpleNetwork network(graph);
+    const Graph network = graph.simplified();
     std::vector<std::int64_t> removed;
     remove_cycles(network, removed);
     TreeBreaker(network, removed).run(max_component_size, removed);

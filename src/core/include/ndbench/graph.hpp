@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace ndbench {
@@ -29,7 +30,13 @@ public:
         return {targets_.data() + offsets_[node], targets_.data() + offsets_[node + 1]};
     }
 
+    /// The graph without self-loops and parallel edges. The neighbors keep their order.
+    [[nodiscard]] Graph simplified() const;
+
 private:
+    Graph(std::vector<std::size_t> offsets, std::vector<Node> targets) noexcept
+        : offsets_(std::move(offsets)), targets_(std::move(targets)) {}
+
     std::vector<std::size_t> offsets_;
     std::vector<Node> targets_;
 };

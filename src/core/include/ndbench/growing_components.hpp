@@ -36,18 +36,28 @@ public:
     [[nodiscard]] std::int64_t largest_size() const noexcept { return largest_size_; }
 
     [[nodiscard]] Join join_of(Node node) {
-        ++visit_;
         Join join;
+        visit_joined(node, [&join](std::int64_t size) {
+            ++join.num_components;
+            join.size += size;
+            return true;
+        });
+        return join;
+    }
+
+    /// Call on_component with the size of each component that a missing node would join, in the order
+    /// of its neighbors, until it returns false.
+    template <typename Callback>
+    void visit_joined(Node node, Callback on_component) {
+        ++visit_;
         for (const Node neighbor : graph_.neighbors(node)) {
             if (!present_[neighbor]) continue;
 
             const Node root = find(neighbor);
             if (last_visit_[root] == visit_) continue;
             last_visit_[root] = visit_;
-            ++join.num_components;
-            join.size += size_[root];
+            if (!on_component(size_[root])) return;
         }
-        return join;
     }
 
     void add(Node node) {
@@ -100,7 +110,7 @@ private:
     std::vector<Node> next_member_;   // The members of a component form a ring
     std::int64_t largest_size_ = 0;
 
-    // Components already counted by the current call of join_of()
+    // Components already counted by the current call of visit_joined()
     std::vector<std::uint64_t> last_visit_;
     std::uint64_t visit_ = 0;
 };

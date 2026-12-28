@@ -25,7 +25,8 @@ ndbench run -m GND CoreHD -l dataset/test_review -t 0.1
 - `-m`, `--methods`: the [methods](#choosing-the-methods), or `all`.
 - `-l`, `--location`: files of networks, or directories that contain them. Sub-directories are not searched.
 - `-F`, `--filter`: only the networks of the directories whose name matches, e.g. `-F 'moreno_*' corruption`.
-- `--max-nodes`: skip the larger networks. Network Entanglement and Vertex Entanglement are very slow on them.
+- `--max-nodes`: skip the larger networks. Network Entanglement and Vertex Entanglement are very slow on them, and
+  Vertex Entanglement needs memory for a few dense matrices with a row and a column for each node.
 - `-t`, `--threshold`: the target size of the largest connected component (LCC), as a fraction of the nodes of the network. The
   default is 0.1.
 - `-o`, `--output`: the directory of the results. The default is _results/runs_.
@@ -49,7 +50,7 @@ ndbench run -m all -l dataset/test_review --max-nodes 5000 -j 8 --timeout 3600
   memory is the limit with large networks. The results do not depend on it.
 - `--timeout`: the time limit for each run, in seconds. A run that takes longer is stopped and counted as failed.
 - `--threads`: how many threads each run can use. The default is 1, because the rounding of the numerical libraries depends on the
-  number of threads: some methods, e.g. betweenness and Vertex Entanglement, may then swap nodes with nearly the same score.
+  number of threads: some methods, e.g. betweenness, may then swap nodes with nearly the same score.
   Use the same value for all the results that you compare.
 
 A process that crashes, e.g. because it runs out of memory, only fails its own run. The times stored with the results are affected

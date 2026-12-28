@@ -20,8 +20,8 @@ Some results of this version are different, for the reasons given below for each
 - `ndbench methods` lists the methods, with their parameters, license and citation.
 - Runs can be made in parallel (`--jobs`), with a time limit (`--timeout`). A run that crashes or takes too long does not stop
   the others.
-- Each run uses one thread, unless `--threads` says otherwise. The number of threads changes the rounding: with betweenness and Vertex
-  Entanglement, some of the nodes removed could depend on the number of processors.
+- Each run uses one thread, unless `--threads` says otherwise. The number of threads changes the rounding: with betweenness, and
+  before also with Vertex Entanglement, some of the nodes removed could depend on the number of processors.
 - Compressed networks (e.g. `.gt.xz`) are read directly.
 - The `random` heuristic has a seed, 0 by default. Before, every run was different.
 - Network Entanglement can use more threads. Its results are the same with any number of them.
@@ -101,6 +101,15 @@ Some results of this version are different, for the reasons given below for each
 - `MSR` puts back the nodes starting from all those chosen by Min-Sum, as its authors do. `MS+smallest_component` is another method: it starts from the run of `MS`, that ends when the target is reached.
 - If the algorithm does not find a network without cycles, the run fails with an error.
 - The compiled module of Min-Sum is GPLv2 only, as the code it derives from. It is independent of the C++ core, which is GPLv3 and breaks the remaining trees with its own implementation.
+
+## Vertex Entanglement
+
+- Vertex Entanglement (VE) was written again from its definition, and is about ten times faster. The scores are the same as before,
+  but for the rounding, on networks without self-loops. Nodes with nearly the same score may be swapped.
+- Self-loops are ignored. Before, they were counted among the neighbors, and the nodes that have them got wrong scores: **run VE again
+  on the networks with self-loops**, where it can remove far fewer nodes than before (e.g. 130 instead of 326 on arenas-meta). The
+  numerical warnings had the same cause.
+- Isolated nodes have score 0. Before, they had none.
 
 ## Results of GDM and CoreGDM
 

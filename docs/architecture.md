@@ -137,7 +137,8 @@ GitHub Actions runs the tests on Linux and macOS, in both environments, and `ndb
 
 - **PyTorch Geometric.** Since version 2.5, `propagate` reads a pair of tensors as (`_j`, `_i`) whatever the direction of the
   messages is. `GDM/models/layers/gat_conv.py` passes separate tensors: otherwise the published weights give other predictions.
-- **Vertex Entanglement** gives numerical warnings on some networks (e.g. power-eris1176), and its result there depends on the number
-  of threads.
+- **Vertex Entanglement** approximates the eigenvalues of each perturbed network to the first order, as its authors do. When many
+  eigenvectors have the same eigenvalue, the approximation depends on which of them LAPACK returns: other processors or versions of the
+  library may give other scores. The number of threads has no effect.
 - **FINDER** needs TensorFlow 1.15, that is no longer available for the current versions of Python. Only its weights are here.
 - **Edges.** Only nodes can be removed. `common/from_node_to_edge.py` is a start for the removal of edges, and is not used yet.

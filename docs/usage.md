@@ -250,6 +250,15 @@ print(runs[["network", "heuristic", "rem_num", "r_auc"]])
 | `lcc_size_at_peak`, `slcc_size_at_peak` | Sizes of the two components after that removal |
 | `prediction_time`, `dismantle_time` | Seconds to choose the nodes, and to remove them |
 
+### Identifiers
+
+Two of the columns read by `RunStore(path).read()` identify a result, wherever its file is:
+
+- `network_hash`: the nodes and the links of the network. Two files with the same one have the same network, also with another name, format
+  or order of the links. It is another one if the nodes are numbered in another way.
+- `run_id`: that network, with the method, its parameters, the reinsertion and the threshold. Who repeats the run gets the same ID. It
+  does not include the version of the code, that is in the column `provenance`.
+
 After many runs, merge the small files to read them faster. It is safe while other processes write:
 
 ```python

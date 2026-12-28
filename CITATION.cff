@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: If you use this software, please cite the review, and the papers of the algorithms and of the networks that you use.
+title: Network Dismantling Bench
+type: software
+authors:
+  - family-names: Grassia
+    given-names: Marco
+repository-code: https://github.com/NetworkDismantling/review
+license: GPL-3.0-or-later
+preferred-citation:
+  type: article
+  title: Robustness and resilience of complex networks
+  authors:
+    - family-names: Artime
+      given-names: Oriol
+    - family-names: Grassia
+      given-names: Marco
+    - family-names: De Domenico
+      given-names: Manlio
+    - family-names: Gleeson
+      given-names: James P.
+    - family-names: Makse
+      given-names: Hernán A.
+    - family-names: Mangioni
+      given-names: Giuseppe
+    - family-names: Perc
+      given-names: Matjaž
+    - family-names: Radicchi
+      given-names: Filippo
+  journal: Nature Reviews Physics
+  volume: 6
+  start: 114
+  end: 131
+  year: 2024
+  doi: 10.1038/s42254-023-00676-y

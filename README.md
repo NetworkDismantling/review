@@ -85,6 +85,9 @@ If you use this repository, please cite the review, and the original papers of t
 
 The BibTeX and RIS entries are in [CITATIONS.md](CITATIONS.md).
 
+To let others find exactly what you compared, also report the commit of this repository and the `network_hash` and `run_id` of the
+[results](docs/usage.md#identifiers). They do not depend on the names of the files.
+
 ## License
 
 The code written for this project is released under the [GPLv3 license](LICENSE), or any later version. The algorithms that

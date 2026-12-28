@@ -13,6 +13,7 @@ from graph_tool.generation import circular_graph
 from matplotlib.axes import Axes
 
 from network_dismantling.cli import COMMANDS, main
+from network_dismantling.common.removal import Removal
 from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.plot import best_runs, select_runs
@@ -203,6 +204,44 @@ class TestTable:
         files = {path.name for path in (tmp_path / "tables").iterdir()}
         assert files == {"networks_rem_num.csv", "networks_rem_num.tex"}
         assert "Average" in capsys.readouterr().out
+
+    def test_statistics(self, networks, results, tmp_path, capsys):
+        run(networks, results, "-m", "degree", "random")
+        arguments = ["table", "--results", str(results), "--statistics", "--output", str(tmp_path / "tables")]
+        capsys.readouterr()
+        main(arguments)
+
+        assert capsys.readouterr().out.split()[:4] == ["Rank", "Low", "High", "Groups"]
+        assert {path.name for path in (tmp_path / "tables").iterdir()} == {
+            "statistics_r_auc.csv", "statistics_r_auc.tex",
+        }
+        with pytest.raises(SystemExit):
+            main([*arguments, "--pivot"])
+        assert "own layout" in capsys.readouterr().err
+
+    def test_a_grid_is_read_on_what_is_compared_or_with_fixed_parameters(self, results, capsys):
+        # On each network, the model with the lowest AUC needs more removals
+        sizes = {("star", "1"): [5, 1, 1], ("star", "5"): [9, 2], ("path", "1"): [6, 1, 1, 1], ("path", "5"): [9, 1]}
+        parameters = {"conv_layers": "5", "fc_layers": "100", "features": "f", "seed": 0, "learning_rate": 0.1,
+                      "weight_decay": 0.1, "num_epochs": 1}
+        RunStore(results).append([{
+            "network": network, "network_hash": network, "network_size": 10, "method": method, "threshold": 0.2,
+            "parameters": {**parameters, "heads": heads} if method == "GDM" else {},
+            "removals": [Removal(i, i, 0.0, size, 0) for i, size in enumerate(lcc_sizes, start=1)],
+            "r_auc": float(sum(lcc_sizes)), "rem_num": len(lcc_sizes),
+            "slcc_peak_at": 1, "lcc_size_at_peak": 1, "slcc_size_at_peak": 1,
+        } for (network, heads), lcc_sizes in sizes.items() for method in ("GDM", "degree")
+            if method == "GDM" or heads == "1"])
+        table = ["table", "--results", str(results), "--metric"]
+
+        main([*table, "rem_num"])
+        assert capsys.readouterr().out.splitlines()[-1].split() == ["Average", "100.0", "175.0"]
+        main([*table, "r_auc"])
+        assert capsys.readouterr().out.splitlines()[-1].split() == ["Average", "100.0", "100.0"]
+        main([*table, "rem_num", "--statistics"])
+        assert "Fixed" in capsys.readouterr().out
+        main([*table, "rem_num", "--statistics", "--fixed-parameters"])
+        assert "Fixed" not in capsys.readouterr().out
 
 
 class TestPlot:

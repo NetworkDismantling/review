@@ -27,6 +27,11 @@ Some results of this version are different, for the reasons given below for each
 - In the figures of `ndbench plot`, each method always has the same color, line and marker. Before, those without a color of their own
   changed with the other methods in the figure. The colors can be told apart also with a color vision deficiency, each reinsertion
   has its marker, and with few curves their names are next to them. `--palette` chooses other colors.
+- `ndbench table --statistics` compares the methods over many networks: average ranks with confidence intervals, tests, and ranks for each
+  domain of the review. See the [usage](docs/usage.md#statistics).
+- GDM and CoreGDM have the best model for the metric that is compared. Before, it was always the one with the lowest AUC, so their
+  number of removals in `ndbench table --metric rem_num` could be higher than that of another model. `--fixed-parameters` uses the
+  model that is the best on the other networks.
 - Messages are written to the standard error, so that the output of a command can be saved.
 
 ## Pixi Environment Overhaul

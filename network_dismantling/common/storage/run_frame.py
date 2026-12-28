@@ -20,6 +20,7 @@ _FRAME_COLUMNS = [
     "static",
     "r_auc",
     "rem_num",
+    "average_dmg",
     "prediction_time",
     "dismantle_time",
     "threshold",
@@ -55,25 +56,10 @@ def _is_static(method_key: str) -> bool:
     return method is None or not method.dynamic
 
 
-def read_run_frame(
-        paths: Union[str, Path, Iterable[Union[str, Path]]],
-        include_removals: bool = False,
-        all_candidates: bool = False,
-) -> pd.DataFrame:
-    """Read the runs of one or more stores, one row each.
-
-    Args:
-        paths: Directories of the stores.
-        include_removals: Add the ``removals`` column, with a list of mappings for each run.
-        all_candidates: Keep all the runs of the methods that are the best of a grid, as GDM, named
-            with their parameters. By default, only the best one for each network is kept: the
-            lowest AUC, then the fewest removals.
-
-    Raises:
-        FileNotFoundError: If there are no results in a directory.
-    """
-    paths = [paths] if isinstance(paths, (str, Path)) else list(paths)
-    columns = [name for name in _FRAME_COLUMNS if name not in {"heuristic", "removals", "static"}]
+def _read_runs(paths: List[Union[str, Path]]) -> pd.DataFrame:
+    """Read all the runs, with the names of the method (``heuristic``) and of the candidate of its grid."""
+    computed = {"heuristic", "removals", "static", "average_dmg"}
+    columns = [name for name in _FRAME_COLUMNS if name not in computed]
     columns += ["run_id", "network_hash", "method", "parameters", "reinsertion", "seed"]
 
     frames = []
@@ -97,19 +83,88 @@ def read_run_frame(
         for row in df[["method", "parameters", "reinsertion"]].drop_duplicates().itertuples(index=False, name="Run")
     }
     rows = df[["method", "parameters", "reinsertion"]].itertuples(index=False, name="Run")
-    method_names, run_names = zip(*(names[row] for row in rows))
-    df["heuristic"] = run_names if all_candidates else method_names
-    if not all_candidates:
-        best = df.sort_values(["r_auc", "rem_num", "parameters"], kind="stable").drop_duplicates(
-            ["network", "network_hash", "threshold", "heuristic", "seed"]
-        )
-        df = df.loc[sorted(best.index)].reset_index(drop=True)
-
+    df["heuristic"], df["candidate"] = zip(*(names[row] for row in rows))
     df["static"] = df["method"].map(_is_static)
+    # Fraction of the network outside the LCC, for each removal up to the peak of the SLCC
+    df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
+
+    return df
+
+
+def _as_list(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> List[Union[str, Path]]:
+    return [paths] if isinstance(paths, (str, Path)) else list(paths)
+
+
+def read_run_frame(
+        paths: Union[str, Path, Iterable[Union[str, Path]]],
+        include_removals: bool = False,
+        all_candidates: bool = False,
+        metric: str = "r_auc",
+        descending: bool = False,
+) -> pd.DataFrame:
+    """Read the runs of one or more stores, one row each.
+
+    Args:
+        paths: Directories of the stores.
+        include_removals: Add the ``removals`` column, with a list of mappings for each run.
+        all_candidates: Keep all the runs of the methods that are the best of a grid, as GDM, named
+            with their parameters. By default, only the best one for each network is kept, see
+            :func:`best_candidates`.
+        metric: What the best one is chosen on.
+        descending: Whether the highest value is the best.
+
+    Raises:
+        FileNotFoundError: If there are no results in a directory.
+    """
+    paths = _as_list(paths)
+    df = _read_runs(paths)
+    df = df.assign(heuristic=df["candidate"]) if all_candidates else best_candidates(df, metric, descending)
     if include_removals:
         df["removals"] = _read_removals(paths, df["run_id"])
 
     return df[[name for name in _FRAME_COLUMNS if name in df.columns]]
+
+
+def read_candidates(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> pd.DataFrame:
+    """Read all the runs, one row each, to choose among the candidates of a grid later.
+
+    They have the name of their method, and one more column, ``candidate``, with that of the run. They are the
+    same for the methods that are not the best of a grid.
+
+    Raises:
+        FileNotFoundError: If there are no results in a directory.
+    """
+    df = _read_runs(_as_list(paths))
+
+    return df[[name for name in [*_FRAME_COLUMNS, "candidate", "parameters", "network_hash", "seed"]
+               if name in df.columns]]
+
+
+def selection_metric(metric: str, descending: bool) -> Tuple[str, bool]:
+    """Return what the candidates of a grid are chosen on, to compare the methods on *metric*.
+
+    It is the same metric, so that each method is at its best. The exception are the times: the fastest model may
+    be a bad one, hence they are those of the run with the lowest AUC.
+    """
+    return ("r_auc", False) if metric in {"prediction_time", "dismantle_time"} else (metric, descending)
+
+
+def best_candidates(df: pd.DataFrame, metric: str = "r_auc", descending: bool = False) -> pd.DataFrame:
+    """Return the best run of each method on each network. If some are equal, the lowest AUC, then the fewest removals.
+
+    Args:
+        df: Output of :func:`read_candidates`.
+        metric: Column that the methods are compared on. See :func:`selection_metric`.
+        descending: Whether the highest value is the best.
+    """
+    metric, descending = selection_metric(metric, descending)
+    order = {"r_auc": True, "rem_num": True, "parameters": True}
+    order = {metric: not descending, **{name: up for name, up in order.items() if name != metric}}
+    best = df.sort_values(list(order), ascending=list(order.values()), kind="stable").drop_duplicates(
+        ["network", "network_hash", "threshold", "heuristic", "seed"]
+    )
+
+    return df.loc[sorted(best.index)].reset_index(drop=True)
 
 
 def check_threshold(df: pd.DataFrame) -> None:

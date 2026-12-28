@@ -22,6 +22,9 @@ over the networks. Methods without reinsertion come first, from the best to the 
 
 Synthetic networks can be grouped by the parameters of their model, that are read from their names. E.g.
 Erdos_Renyi_n1000_m3000_undirected_1 is an instance of ER (1k).
+
+With --statistics there is a row for each method, with its average rank over the networks, the confidence interval,
+and the methods that cannot be told apart from it.
 """
 import logging
 from pathlib import Path
@@ -37,7 +40,8 @@ from network_dismantling.common.cli_arguments import (
     setup_logging,
 )
 from network_dismantling.common.humanize_helper import intword
-from network_dismantling.common.storage.run_frame import read_run_frame
+from network_dismantling.common.storage.run_frame import best_candidates, read_candidates
+from network_dismantling.comparison import compare_methods, fixed_candidates
 from network_dismantling.plot import get_short_name, rename_networks, replace_labels, select_runs
 from network_dismantling.registry import all_variants
 
@@ -101,6 +105,26 @@ LAYOUTS: Dict[str, Callable[[str], Dict[str, Any]]] = {
 }
 
 
+def _method_values(
+        df: pd.DataFrame,
+        metric: str,
+        row_of: Callable[[str], Dict[str, Any]],
+        drop_incomplete: Optional[str],
+) -> pd.DataFrame:
+    """Return the values of the metric: a column for each method, and a row for each output of *row_of*."""
+    rows = pd.DataFrame([row_of(network) for network in df["network"]], index=df.index)
+    methods = df["heuristic"].map(get_short_name).replace(replace_labels).rename("Method")
+    values = pd.concat([rows, methods, df[metric]], axis="columns").pivot_table(
+        index=list(rows.columns), columns="Method", values=metric, aggfunc="mean",
+    )
+    if drop_incomplete is not None:
+        values = values.dropna(axis={"networks": "index", "methods": "columns"}[drop_incomplete])
+    if values.empty:
+        raise ValueError("No network has the results of all the methods")
+
+    return values
+
+
 def make_table(
         df: pd.DataFrame,
         metric: str = "r_auc",
@@ -120,16 +144,7 @@ def make_table(
     Raises:
         ValueError: If the name of a network cannot be read, or nothing is left.
     """
-    rows = pd.DataFrame([LAYOUTS[layout](network) for network in df["network"]], index=df.index)
-    methods = df["heuristic"].map(get_short_name).replace(replace_labels).rename("Method")
-    table = pd.concat([rows, methods, df[metric]], axis="columns").pivot_table(
-        index=list(rows.columns), columns="Method", values=metric, aggfunc="mean",
-    )
-    if drop_incomplete is not None:
-        table = table.dropna(axis={"networks": "index", "methods": "columns"}[drop_incomplete])
-    if table.empty:
-        raise ValueError("No network has the results of all the methods")
-
+    table = _method_values(df, metric, LAYOUTS[layout], drop_incomplete)
     best = table.max(axis="columns") if descending else table.min(axis="columns")
     table = 100 * table.div(best, axis="index")
     average = table.mean(axis="index")
@@ -139,6 +154,36 @@ def make_table(
     table.loc[label if len(label) > 1 else label[0], :] = average
 
     return table.round(1)
+
+
+def make_statistics(
+        df: pd.DataFrame,
+        metric: str = "r_auc",
+        descending: bool = False,
+        drop_incomplete: Optional[str] = None,
+        fixed: Optional[pd.DataFrame] = None,
+) -> pd.DataFrame:
+    """Return the statistics of the methods, one for each row.
+
+    They are those of :func:`~network_dismantling.comparison.compare_methods`.
+
+    Args:
+        df: Runs to compare, one for each method and network.
+        metric: Column to compare.
+        descending: Whether the highest value is the best.
+        drop_incomplete: Leave out the ``networks``, or the ``methods``, without some of the results.
+        fixed: Output of :func:`~network_dismantling.comparison.fixed_candidates`, for one more column.
+
+    Raises:
+        ValueError: If results are missing, or are not enough.
+    """
+    # The domain of a network is found with its original name, and not with that of the tables
+    values, fixed_values = (
+        None if runs is None else _method_values(runs, metric, lambda network: {"Network": network}, drop_incomplete)
+        for runs in (df, fixed)
+    )
+
+    return compare_methods(values, descending, fixed_values).round(1)
 
 
 def _by_reinsertion(methods: Sequence[str]) -> List[str]:
@@ -155,6 +200,11 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     parser.add_argument("--layout", choices=LAYOUTS, default="networks",
                         help="A row for each network, for each model of synthetic networks, or for each set of "
                              "parameters of the LFR model (default: %(default)s)")
+    parser.add_argument("--statistics", action="store_true",
+                        help="Average ranks with confidence intervals and tests, instead of the values of each network")
+    parser.add_argument("--fixed-parameters", action="store_true",
+                        help="For the methods that are the best of a grid, as GDM: on each network, use the parameters "
+                             "that are the best on the others, instead of the best ones for it")
     parser.add_argument("--drop-incomplete", choices=["networks", "methods"],
                         help="Leave out the networks, or the methods, without some of the results")
     parser.add_argument("--pivot", action="store_true", help="The methods on the rows")
@@ -162,23 +212,42 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     add_verbosity_argument(parser)
     args = parser.parse_args(argv)
     setup_logging(args.verbosity)
+    if args.statistics and (args.layout != "networks" or args.pivot):
+        parser.error("--statistics has its own layout: --layout and --pivot cannot be used with it")
 
     try:
-        runs = select_runs(read_run_frame(args.results), args.query)
-        table = make_table(runs, args.metric, args.layout, args.descending, args.drop_incomplete)
+        candidates = select_runs(read_candidates(args.results), args.query)
+        runs = best_candidates(candidates, args.metric, args.descending)
+        fixed = None
+        if args.fixed_parameters:
+            runs = fixed_candidates(candidates, args.metric, args.descending)
+        elif args.statistics and (candidates["candidate"] != candidates["heuristic"]).any():
+            try:
+                fixed = fixed_candidates(candidates, args.metric, args.descending)
+            except ValueError as e:
+                logger.warning(f"No ranks with fixed parameters: {e}")
+        if args.statistics:
+            table = make_statistics(runs, args.metric, args.descending, args.drop_incomplete, fixed)
+        else:
+            table = make_table(runs, args.metric, args.layout, args.descending, args.drop_incomplete)
     except (FileNotFoundError, ValueError) as e:
         parser.error(str(e))
 
-    for method, num_missing in table.isna().sum().items():
-        if num_missing:
-            logger.warning(f"{method} has no results for {num_missing} rows: its average is not comparable")
+    if args.statistics:
+        logger.info("The methods that share a letter are not significantly different")
+    else:
+        for method, num_missing in table.isna().sum().items():
+            if num_missing:
+                logger.warning(f"{method} has no results for {num_missing} rows: its average is not comparable")
     if args.pivot:
         table = table.T
     print(table.to_string())
 
     if args.output is not None:
         args.output.mkdir(parents=True, exist_ok=True)
-        name = f"{args.layout}_{args.metric}"
+        name = f"{'statistics' if args.statistics else args.layout}_{args.metric}"
+        if args.fixed_parameters:
+            name += "_fixed"
         table.to_csv(args.output / f"{name}.csv")
         table.to_latex(args.output / f"{name}.tex", float_format="%.1f", sparsify=True, na_rep="")
 

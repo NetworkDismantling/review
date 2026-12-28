@@ -15,6 +15,7 @@ ndbench run                      cli.py, dismantler.py       command line
       evaluate_removals          common/evaluation.py        metrics
     RunStore.append              common/storage/run_store    a Parquet file
 ndbench table, plot              read_run_frame              best run of each method
+  compare_methods                comparison.py               ranks and tests over many networks
 ```
 
 Every method goes through the same steps. A method only gives the scores: it does not remove nodes, compute metrics, or write
@@ -40,7 +41,8 @@ Two rules keep the comparison fair:
 - **A method is what its authors published.** The rule for the removals (all the nodes, or only those in the LCC), the reinsertion and
   the defaults are theirs. If the paper and the program of the authors differ, the program is followed, since it gave their results.
 - **All the candidates of a grid are stored.** Which one is the best is decided by those who read the results. GDM and CoreGDM
-  declare `best_of`: their result is the best model on each network, and `read_run_frame` chooses it.
+  declare `best_of`: their result is the best model on each network, for the metric that is compared (`best_candidates`), or the one that
+  is the best on the other networks (`fixed_candidates`).
 
 ## Running
 
@@ -66,7 +68,7 @@ the run in progress, and processes can write together without locks. `compact` m
 It does not include the version of the code, which is stored as provenance: results made by different versions with the same ID
 must be kept in different directories. The weights of GDM are not in the ID either, only the hyperparameters.
 
-Sizes are always stored as numbers of nodes, never as fractions. `read_run_frame` is the only reader for plots and tables, and
+Sizes are always stored as numbers of nodes, never as fractions. `run_frame.py` is the only reader for plots and tables, and
 `check_threshold` rejects the comparisons between different thresholds.
 
 The files of the previous versions are only read by `utils/import_results.py`. They identify a network by its name, so the importer

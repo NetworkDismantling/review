@@ -39,6 +39,7 @@ from network_dismantling.common.cli_arguments import (
     setup_logging,
 )
 from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
+from network_dismantling.networks import domain_of, review_networks  # noqa: F401 - used by the queries
 from network_dismantling.plot_theme import DEFAULT_PALETTE, PALETTES, plot_style
 from network_dismantling.registry import MethodVariant, find_variant
 
@@ -92,86 +93,9 @@ rename_networks = {
     "subelj_jung-j_jung-j": "subelj_jung-j",
 }
 
-# The networks of the review. A query can use them: network in @review_networks
-review_networks = [
-    "arenas-meta",
-    "dimacs10-celegansneural",
-    "foodweb-baydry",
-    "foodweb-baywet",
-    "maayan-figeys",
-    "maayan-foodweb",
-    "maayan-Stelzl",
-    "maayan-vidal",
-    "moreno_propro",
-    "cfinder-google",
-    "cit-HepPh",
-    "citeseer",
-    "com-amazon",
-    "com-dblp",
-    "dblp-cite",
-    "dimacs10-polblogs",
-    "econ-wm1",
-    "linux",
-    "p2p-Gnutella06",
-    "p2p-Gnutella31",
-    "subelj_jdk_jdk",
-    "subelj_jung-j_jung-j",
-    "web-EPA",
-    "web-NotreDame",
-    "web-Stanford",
-    "web-webbase-2001",
-    "wordnet-words",
-    "advogato",
-    "com-youtube",
-    "corruption",
-    "digg-friends",
-    "douban",
-    "ego-twitter",
-    "email-EuAll",
-    "hyves",
-    "librec-ciaodvd-trust",
-    "librec-filmtrust-trust",
-    "loc-brightkite",
-    "loc-gowalla",
-    "moreno_crime_projected",
-    "moreno_train_train",
-    "munmun_digg_reply_LCC",
-    "munmun_twitter_social",
-    "opsahl-ucsocial",
-    "pajek-erdos",
-    "petster-cat-household",
-    "petster-catdog-household",
-    "petster-hamster",
-    "slashdot-threads",
-    "slashdot-zoo",
-    "soc-Epinions1",
-    "twitter_LCC",
-    "ARK201012_LCC",
-    "dimacs9-COL",
-    "dimacs9-NY",
-    "eu-powergrid",
-    "gridkit-eupowergrid",
-    "gridkit-north_america",
-    "inf-USAir97",
-    "internet-topology",
-    "london_transport_multiplex_aggr",
-    "opsahl-openflights",
-    "opsahl-powergrid",
-    "oregon2_010526",
-    "power-eris1176",
-    "roads-california",
-    "roads-northamerica",
-    "roads-sanfrancisco",
-    "route-views",
-    "tech-RL-caida",
-]
-
 
 def select_runs(df: pd.DataFrame, query: Optional[str]) -> pd.DataFrame:
-    """Return the runs to compare, with one more metric.
-
-    It is ``average_dmg``, the fraction of the network outside the LCC, for each removal up to the peak of
-    the SLCC.
+    """Return the runs to compare, with the ``domain`` of their networks, for those of the review.
 
     Args:
         df: Output of :func:`~network_dismantling.common.storage.run_frame.read_run_frame`.
@@ -180,7 +104,7 @@ def select_runs(df: pd.DataFrame, query: Optional[str]) -> pd.DataFrame:
     Raises:
         ValueError: If the query is not valid, or the runs have different thresholds, or there are none.
     """
-    df = df.assign(average_dmg=(1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"])
+    df = df.assign(domain=df["network"].map(domain_of))
     if query is not None:
         try:
             df = df.query(query)
@@ -402,7 +326,8 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
         parser.error(f"{args.output} is not a directory")
 
     try:
-        df = select_runs(read_run_frame(args.results, include_removals=True), args.query)
+        df = select_runs(read_run_frame(args.results, include_removals=True, metric=args.metric,
+                                        descending=args.descending), args.query)
     except (FileNotFoundError, ValueError) as e:
         parser.error(str(e))
     plot_networks(best_runs(df, args.metric, args.descending), args.output, args.show_first, args.context,

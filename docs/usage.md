@@ -141,6 +141,8 @@ vertex.
 ndbench table -q 'network in @review_networks' -o out/tables
 # Number of removals, with the methods on the rows
 ndbench table --metric rem_num --pivot
+# Average ranks, with confidence intervals and tests
+ndbench table --metric rem_num --statistics
 # One figure for each network, with the best 5 methods
 ndbench plot -o out/plots --show-first 5
 # For slides with a dark background
@@ -151,7 +153,7 @@ ndbench plot -o out/plots --palette dark
 - `-q`, `--query`: which results to use, with the
   [syntax of pandas](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.query.html). E.g.
   `'network.str.startswith("moreno")'` or `'threshold == 0.1 and network_size < 1000'`. `@review_networks` are the networks
-  of the review.
+  of the review, and `domain` is the column with their domain: `biological`, `information`, `social` or `technological`.
 - `--metric`: what to compare, by default the area under the curve (`r_auc`). Lower is better, unless `--descending` is added.
 
 Runs with different thresholds cannot be compared: if there are more, choose one with the query.
@@ -159,6 +161,40 @@ Runs with different thresholds cannot be compared: if there are more, choose one
 The table is written to the standard output, and with `-o` also to CSV and LaTeX files. With `--layout synthetic` or `--layout lfr`
 it has a row for each model of synthetic networks instead of one for each network. `--drop-incomplete networks` leaves out the
 networks where some method has no result, that would make the averages not comparable.
+
+### Methods that are the best of a grid
+
+GDM and CoreGDM have many trained models, and all their runs are stored. Tables and plots show the best one for each network, **on the
+metric that is compared**: the model with the lowest AUC is often not the one with the fewest removals. The times are those of
+the run with the lowest AUC.
+
+The best model for a network is only known after trying all of them on it. With `--fixed-parameters`, `ndbench table` uses instead,
+for each network, the parameters with the best average on the other ones. When a method with a grid is compared with methods
+without parameters, it is fair to report both.
+
+### Statistics
+
+`--statistics` compares the methods over all the networks, instead of one by one. AUC and number of removals often give different
+rankings: look at both.
+
+| Column | Meaning |
+|---|---|
+| `Rank` | Average rank over the networks: 1 for a method that is always the best |
+| `Low`, `High` | Its 95% confidence interval, if the networks were others of the same kind (bootstrap) |
+| `Groups` | Two methods that share a letter are not significantly different |
+| `Best`, `Within 105`, `Within 120` | Percentage of the networks where the method is the best, or at most 5% and 20% worse than the best |
+| `Median` | Median of the percentages of the best method, that has 100 |
+| `Fixed` | The rank, if the methods with a grid had `--fixed-parameters` |
+| `Social (25)`, ... | Average rank on the networks of a domain, and how many they are. `Other` are those that are not in the review |
+
+- The tests are signed-rank tests of Wilcoxon on the relative differences, at the 5% level, with the correction of Holm for the number of
+  pairs. With few networks no difference can be significant: this does not mean that the methods are equal.
+- Some networks represent the same system, e.g. two snapshots of the Internet. They are averaged and count as one. They are listed in
+  [networks.py](../network_dismantling/networks.py).
+- The ranks depend on which methods are compared.
+- All the methods need a result for all the networks. Otherwise, `--drop-incomplete` chooses what to leave out.
+
+### Styles and palettes
 
 A method is drawn in the same way in all the figures. Similar methods share the color and have different lines. Heuristics have
 muted colors: dotted lines if the scores are computed once, dashed if they are computed again after each removal. With at most 6

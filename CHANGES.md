@@ -25,7 +25,8 @@ Some results of this version are different, for the reasons given below for each
 - Compressed networks (e.g. `.gt.xz`) are read directly.
 - The `random` heuristic has a seed, 0 by default. Before, every run was different.
 - In the figures of `ndbench plot`, each method always has the same color, line and marker. Before, those without a color of their own
-  changed with the other methods in the figure. `--palette` chooses the colors, also for color vision deficiencies and dark slides.
+  changed with the other methods in the figure. The colors can be told apart also with a color vision deficiency, each reinsertion
+  has its marker, and with few curves their names are next to them. `--palette` chooses other colors.
 - Messages are written to the standard error, so that the output of a command can be saved.
 
 ## Pixi Environment Overhaul

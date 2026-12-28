@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import seaborn as sns
 from matplotlib.ticker import MaxNLocator
@@ -42,6 +43,9 @@ from network_dismantling.plot_theme import DEFAULT_PALETTE, PALETTES, plot_style
 from network_dismantling.registry import MethodVariant, find_variant
 
 logger = logging.getLogger(__name__)
+
+# With more, the names would cover the curves
+MAX_LABELED_CURVES = 6
 
 column_duplicates = [
     "network",
@@ -217,6 +221,63 @@ def get_short_name(heuristic: str) -> str:
     return heuristic if variant is None else variant.short_name
 
 
+def _label_curves(ax: plt.Axes) -> None:
+    """Write the name of each curve next to it, so that the figure can be read without telling the colors apart.
+
+    A name is left out, and is only in the legend, if there is no room for it.
+    """
+    ax.figure.canvas.draw()  # Sets the final size of the axes
+    lines = ax.get_lines()
+    steps = np.linspace(0, 1, 400)
+    # Points at the same distance along each curve, in pixels
+    curves = []
+    for line in lines:
+        points = ax.transData.transform(line.get_xydata())
+        length = np.r_[0, np.cumsum(np.hypot(*np.diff(points, axis=0).T))]
+        length /= max(length[-1], 1)
+        curves.append(np.column_stack([np.interp(steps, length, column) for column in points.T]))
+
+    pixels = ax.figure.dpi / 72
+    margin = 2 * pixels
+    axes_box = ax.get_window_extent()
+    used = []
+    for i, (line, curve) in enumerate(zip(lines, curves)):
+        text = ax.annotate(line.get_label(), (0, 0), xytext=(0, 0),
+                           xycoords="figure pixels", textcoords="offset points",
+                           ha="center", va="center", fontsize="small",
+                           arrowprops={"arrowstyle": "-", "color": line.get_color(), "shrinkA": 0, "shrinkB": 0})
+        size = text.get_window_extent()
+        half = np.array([size.width, size.height]) / 2 + margin
+        others = np.concatenate([other for j, other in enumerate(curves) if j != i] or [np.empty((0, 2))])
+
+        best = None
+        for point in curve[20:-20:10]:
+            # Far from the other curves, where the line that joins the name can only be of this one
+            clearance = min(np.hypot(*(others - point).T).min(initial=np.inf), 40 * pixels)
+            for direction in [(1, 1), (-1, -1), (1, -1), (-1, 1)]:
+                for distance in (8, 16, 28):
+                    center = point + direction * (half + distance * pixels / 2)
+                    low, high = center - half, center + half
+                    if (low < axes_box.min).any() or (high > axes_box.max).any():
+                        continue
+                    if any((low < b).all() and (high > a).all() for a, b in used):
+                        continue
+                    if ((np.concatenate(curves) > low) & (np.concatenate(curves) < high)).all(axis=1).any():
+                        continue
+                    score = clearance - distance * pixels
+                    if best is None or score > best[0]:
+                        best = score, point, center
+
+        if best is None:
+            text.remove()
+            continue
+        _, point, center = best
+        used.append((center - half, center + half))
+        # In the units of the data, or it would move when the figure is saved
+        text.xy, text.xycoords = ax.transData.inverted().transform(point), "data"
+        text.set_position((center - point) / pixels)
+
+
 def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
                   palette: str = DEFAULT_PALETTE) -> None:
     """Save a figure for each network.
@@ -244,6 +305,7 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
         logger.info(f"Network {network_name}, showing first {len(group_df)}/{num_runs} runs:\n{summary}\n")
 
         max_num_removals = 0
+        styles = {}
 
         groups = group_df.groupby("heuristic", sort=True)
 
@@ -267,7 +329,11 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
             if variant is None:
                 style = plot_style(function_name, palette=palette)
             else:
-                style = plot_style(variant.key, variant.includes_reinsertion, variant.plot_color, palette)
+                style = plot_style(variant.key, variant.method.includes_reinsertion, variant.plot_color, palette)
+
+            if style in styles:
+                logger.warning(f"{heuristic_name} and {styles[style]} are drawn in the same way")
+            styles[style] = heuristic_name
 
             # TODO Improve this
             x = list(map(itemgetter("removal_num"), removals))
@@ -278,7 +344,12 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
                      marker=style.marker,
                      # One for each removal would cover the line
                      markevery=0.08,
-                     markersize=4,
+                     markersize=5,
+                     fillstyle="full" if style.fill == "none" else style.fill,
+                     # The line must not be seen through the empty part
+                     markerfacecolor=background if style.fill == "none" else style.color,
+                     markerfacecoloralt=background,
+                     markeredgecolor=style.color,
                      linewidth=2,
                      color=style.color,
                      label=str(heuristic_name)
@@ -308,6 +379,8 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
                    )
 
         plt.xlim(right=max_num_removals * 1.05)
+        if len(styles) <= MAX_LABELED_CURVES:
+            _label_curves(ax)
         plt.savefig(output / f"{network_name}.pdf", bbox_inches='tight')
         plt.close('all')
 

@@ -219,6 +219,17 @@ class TestPlot:
 
         assert {call.kwargs["color"] for call in plot.call_args_list} == {PALETTES["dark"].colors["black"]}
 
+    def test_the_names_are_next_to_the_curves_if_they_are_few(self, networks, results, tmp_path):
+        run(networks, results, "-m", "degree", "random")
+        with patch.object(Axes, "annotate", autospec=True, side_effect=Axes.annotate) as annotate:
+            main(["plot", "--results", str(results), "--output", str(tmp_path)])
+            assert {call.args[1] for call in annotate.call_args_list} == {"Degree", "Rnd"}
+
+            annotate.reset_mock()
+            with patch("network_dismantling.plot.MAX_LABELED_CURVES", 1):
+                main(["plot", "--results", str(results), "--output", str(tmp_path)])
+            annotate.assert_not_called()
+
     def test_queries(self, networks, results, capsys):
         run(networks, results, "-m", "degree", "random")
         df = read_run_frame(results)

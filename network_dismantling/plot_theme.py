@@ -18,8 +18,8 @@
 """How each method is drawn: always in the same way, whatever the other methods in the figure.
 
 There are more methods than colors that can be told apart. A color is thus shared by similar methods, that
-have different lines. Heuristics have muted colors, and are never solid. The marker says whether there is a
-reinsertion.
+have different lines. Heuristics have muted colors, and are never solid. The marker is for the reinsertion, and
+the way it is filled for its options.
 
 The colors depend on the palette, while the lines and the methods that share a color do not.
 
@@ -42,26 +42,46 @@ class Palette:
     text: str = "#191919"
 
 
-# From "black" onwards, muted colors for the heuristics
+# From "black" onwards, muted colors for the heuristics.
+#
+# In "default" and "dark", any two methods can be told apart, also with protanopia, deuteranopia or tritanopia, and all
+# the colors have a contrast of at least 3:1 with the background, as WCAG 2.1 asks for graphics. They were found with
+# a numerical search of the largest distance between the closest two colors, one for each hue. The tests check it.
 PALETTES: Mapping[str, Palette] = {
     "default": Palette({
-        "blue": "#257de0",
-        "orange": "#f47230",
-        "aqua": "#00b894",
-        "yellow": "#f2a600",
-        "magenta": "#ee7fac",
-        "green": "#008a17",
-        "violet": "#6a4ce2",
-        "red": "#ec4647",
-        "black": "#333333",
-        "gray": "#9a9a9a",
-        "brown": "#8c564b",
-        "olive": "#7d7a2e",
-        "steel": "#4a6a8a",
+        "blue": "#0f32cd",
+        "orange": "#d27d32",
+        "aqua": "#23a0b9",
+        "yellow": "#6e6400",
+        "magenta": "#780f64",
+        "green": "#004b14",
+        "violet": "#aa3cfa",
+        "red": "#dc235f",
+        "black": "#000000",
+        "gray": "#949494",
+        "brown": "#2e2e2e",
+        "olive": "#757575",
+        "steel": "#525252",
     }),
-    # The colors of Okabe and Ito (https://jfly.uni-koeln.de/color/), without the light yellow that is hard to see on
-    # white, and with a dark violet and a dark red. The grays only differ in lightness
-    "colorblind": Palette({
+    # For slides with a dark background
+    "dark": Palette({
+        "blue": "#1955ff",
+        "orange": "#f58c19",
+        "aqua": "#14b9a5",
+        "yellow": "#f5dc05",
+        "magenta": "#aa3796",
+        "green": "#19ffb9",
+        "violet": "#aa87f5",
+        "red": "#e10f0f",
+        "black": "#ffffff",
+        "gray": "#6a6a6a",
+        "brown": "#d2d2d2",
+        "olive": "#898989",
+        "steel": "#adadad",
+    }, background="#191919", text="#efefef"),
+    # The colors of Okabe and Ito (https://jfly.uni-koeln.de/color/), often used for color vision deficiencies. A dark
+    # violet and a dark red replace the light yellow, that is hard to see on white. Three colors have a low contrast
+    "okabe-ito": Palette({
         "blue": "#0072b2",
         "orange": "#d55e00",
         "aqua": "#56b4e9",
@@ -76,7 +96,7 @@ PALETTES: Mapping[str, Palette] = {
         "olive": "#858585",
         "steel": "#5c5c5c",
     }),
-    # The default colors of Matplotlib
+    # The default colors of Matplotlib. Not suitable for color vision deficiencies
     "tableau": Palette({
         "blue": "#1f77b4",
         "orange": "#ff7f0e",
@@ -92,22 +112,6 @@ PALETTES: Mapping[str, Palette] = {
         "olive": "#6b6b1f",
         "steel": "#5b7083",
     }),
-    # For slides with a dark background
-    "dark": Palette({
-        "blue": "#338ced",
-        "orange": "#e76624",
-        "aqua": "#00a888",
-        "yellow": "#d28e05",
-        "magenta": "#e24d8b",
-        "green": "#0aac23",
-        "violet": "#9887ef",
-        "red": "#eb6263",
-        "black": "#e6e6e6",
-        "gray": "#8c8c8c",
-        "brown": "#b9877b",
-        "olive": "#aba75c",
-        "steel": "#86a8c8",
-    }, background="#191919", text="#efefef"),
 }
 DEFAULT_PALETTE = "default"
 
@@ -149,7 +153,24 @@ THEME: Mapping[str, Tuple[str, str]] = {
     "random": ("gray", "dotted"),
 }
 
+NO_REINSERTION_MARKER = "s"
+# The reinsertion is a step of the algorithm, as in Collective Influence
+OWN_REINSERTION_MARKER = "P"
+REINSERTION_MARKERS: Mapping[str, str] = {
+    "smallest_component": "o",
+    "fewest_components": "^",
+    "smallest_lcc": "D",
+}
+# How the marker is filled, as in Matplotlib: solid, empty, or only a half
+REINSERTION_FILLS: Mapping[Tuple[str, str], str] = {
+    ("order=degree", "ties=index"): "full",
+    ("order=degree", "ties=last_removed"): "none",
+    ("order=original", "ties=index"): "left",
+    ("order=original", "ties=last_removed"): "bottom",
+}
+
 # Only for what is not in the theme
+_OTHER_MARKERS = ("v", "X", "*", "p", "<", ">")
 _OTHER_COLORS = ("blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red")
 _OTHER_LINES: Tuple[Line, ...] = (
     (0, (5, 1.5, 1, 1.5)),
@@ -166,6 +187,7 @@ class PlotStyle:
     color: str
     line: Line
     marker: str
+    fill: str = "full"
 
 
 def _choose(options: tuple, text: str):
@@ -174,7 +196,7 @@ def _choose(options: tuple, text: str):
 
 
 def plot_style(key: str,
-               includes_reinsertion: Optional[bool] = None,
+               own_reinsertion: bool = False,
                color_hint: Optional[str] = None,
                palette: str = DEFAULT_PALETTE,
                ) -> PlotStyle:
@@ -182,7 +204,7 @@ def plot_style(key: str,
 
     Args:
         key: Text that identifies the variant, as in the results.
-        includes_reinsertion: Whether the algorithm does a reinsertion. By default, whether the key has one.
+        own_reinsertion: Whether a reinsertion is a step of the algorithm. If the key has another one, that is shown.
         color_hint: Color suggested by the method. The theme has the precedence.
         palette: Name of one of the :data:`PALETTES`.
 
@@ -192,15 +214,19 @@ def plot_style(key: str,
     colors = PALETTES[palette].colors
     variant, _, reinsertion = key.partition("+")
     method, *parameters = variant.split(":")
-    if includes_reinsertion is None:
-        includes_reinsertion = reinsertion not in ("", NO_REINSERTION)
-    marker = "o" if includes_reinsertion else "s"
+    fill = "full"
+    reinsertion, *options = reinsertion.split(":")
+    if reinsertion in ("", NO_REINSERTION):
+        marker = OWN_REINSERTION_MARKER if own_reinsertion else NO_REINSERTION_MARKER
+    else:
+        marker = REINSERTION_MARKERS.get(reinsertion) or _choose(_OTHER_MARKERS, reinsertion)
+        fill = next((fill for values, fill in REINSERTION_FILLS.items() if set(values) <= set(options)), fill)
 
     same_method = [entry for entry in THEME if entry.split(":")[0] == method]
     matching = [entry for entry in same_method if set(entry.split(":")[1:]) <= set(parameters)]
     if matching:
         color, line = THEME[max(matching, key=len)]  # The most specific
-        return PlotStyle(colors[color], LINES[line], marker)
+        return PlotStyle(colors[color], LINES[line], marker, fill)
 
     if same_method:
         # Other values of the parameters: same color, but another line
@@ -210,4 +236,4 @@ def plot_style(key: str,
         color = color_hint or colors[_choose(_OTHER_COLORS, method)]
         line = "-" if color_hint and not parameters else _choose(_OTHER_LINES, variant)
 
-    return PlotStyle(color, line, marker)
+    return PlotStyle(color, line, marker, fill)

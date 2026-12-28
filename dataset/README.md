@@ -4,16 +4,7 @@ In this folder we provide the networks used in the experiments shown in the revi
 All networks are in the [GT format](https://graph-tool.skewed.de/static/doc/gt_format.html) for storage and IO efficiency.
 The networks come with pre-computed node features - available as Vertex Properties - and, in the case of the train networks, target.
 
-Note that the networks are also compressed using xz.
-To decompress them:
-```bash
-xz -d <network>.gt.xz
-```
-or, to uncompress all networks:
-```bash
-xz -d *.gt.xz
-```
-
+The networks are compressed with xz. They do not have to be decompressed: `ndbench` and graph-tool read them as they are.
 
 
 ## Synthetic networks

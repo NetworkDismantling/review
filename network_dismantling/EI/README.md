@@ -8,7 +8,7 @@ Please, refer to the paper for details of the algorithm.
 The framework uses the compiled module in `native/`:
 
 ```
-python network_dismantling/dismantler.py -l <DATASET_FOLDER> -t 0.1 -H ExplosiveImmunization:sigma=1:candidates=1000:seed=5489
+ndbench run -m ExplosiveImmunization:sigma=1:candidates=1000:seed=5489 -l <NETWORKS> -t 0.1
 ```
 
 The rest of this file is about the code of the authors, in `original/`, which is only used to compare the results. It has
@@ -16,7 +16,7 @@ a few changes, listed in `original/__init__.py`.
 
 ## Compiling
 
-`python -m network_dismantling.utils.compare_originals -H ExplosiveImmunization` compiles and runs it. To only compile it:
+`ndbench compare -m ExplosiveImmunization` compiles and runs it. To only compile it:
 
 ```
 $ make -C original

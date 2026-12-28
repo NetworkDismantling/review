@@ -48,22 +48,23 @@ ER  -
 ```
 
 Also, please cite the original papers of the [algorithms](#algorithms),
-of the [Dataset](#dataset), and of the libraries you use (see the [Setup](#setup) section).
+of the [Dataset](#datasets), and of the libraries you use (see the [Libraries](#libraries) section).
 
 ## Datasets
 See the [Datasets](dataset/README.md) section for more information.
 
 ## Algorithms
-- Brute Force (BF): 
 - [Collective Influence (CI)](#collective-influence-ci)
-- [CoreGDM](#coregdm) (to be implemented)
+- [CoreGDM](#coregdm)
 - [CoreHD](#corehd)
 - [Ensemble GND (EGND)](#ensemble-gnd-egnd)
 - [Explosive Immunization (EI)](#explosive-immunization-ei)
 - [FINDER](#finder)
 - [Generalized Network Dismantling (GND)](#generalized-network-dismantling-gnd)
 - [Graph Dismantling Machine (GDM)](#graph-dismantling-machine-gdm)
-- [Min-Sum & greedy reinsertion algorithm](#min-sum--greedy-reinsertion-algorithm)
+- [Min-Sum & greedy reinsertion algorithm](#min-sum-ms--greedy-reinsertion-algorithm)
+- [Network Entanglement (NE)](#network-entanglement-ne)
+- [Vertex Entanglement (VE)](#vertex-entanglement-ve)
 - [Node heuristics](#node-heuristics)
   - Degree
   - Betweenness

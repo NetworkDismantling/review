@@ -88,7 +88,7 @@ trained with (1.1.2). The one of the current versions does not.
 
 ## Setup
 
-Follow the [main README](../../README.md#setup). PyTorch is in the `gdl` environment, that also runs on CPU:
+Follow the [main README](../../README.md#quick-start). PyTorch is in the `gdl` environment, that also runs on CPU:
 
 ```bash
 pixi run -e gdl install-local
@@ -100,10 +100,10 @@ GDM runs like any other algorithm. Add `GDMR` for the version with the reinserti
 always includes it (`CoreGDM+none` leaves it out):
 
 ```bash
-pixi run -e gdl python network_dismantling/dismantler.py -l dataset/test_review/ -t 0.1 -H GDM GDMR
+pixi run -e gdl ndbench run -m GDM GDMR -l dataset/test_review -t 0.1
 ```
 
-See the [main README](../../README.md#running-the-dismantler) for the options, the results, the plots and the tables.
+See the [usage](../../docs/usage.md) for the options, the results, the plots and the tables.
 
 All the models are run, and the result is the best one for each network. The time for the prediction includes the features
 of the nodes.
@@ -114,11 +114,11 @@ the convolutional layers, their heads and the sizes of the fully connected layer
 
 ```bash
 # The best of the models with these heads
-... -H GDM:heads=5_5
+... -m GDM:heads=5_5
 # The best for each value: two results
-... -H GDM:heads=1_1,5_5
+... -m GDM:heads=1_1,5_5
 # One model
-... -H GDM:conv_layers=50_50:heads=5_5:fc_layers=40_40_40
+... -m GDM:conv_layers=50_50:heads=5_5:fc_layers=40_40_40
 ```
 
 They can be set for `GDMR` too, e.g. `GDMR:heads=5_5`. If no available model has the selected values, it is an error and
@@ -130,7 +130,7 @@ The papers use the best of 612 models. This repository includes 59 of them, so t
 published ones. To use other models, e.g. those that you have trained, set their folder:
 
 ```bash
-GDM_MODELS_FOLDER=<MODELS_FOLDER> pixi run -e gdl python network_dismantling/dismantler.py ... -o <RESULTS_FOLDER>
+GDM_MODELS_FOLDER=<MODELS_FOLDER> pixi run -e gdl ndbench run ... -o <RESULTS_FOLDER>
 ```
 
 The results record the hyperparameters of the model, but not its weights. Use another results folder for models with the

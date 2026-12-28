@@ -3,7 +3,7 @@
 #   pip install --no-build-isolation .
 #
 # in the environment where network-dismantling-bench is installed: the method is then available like
-# the others, e.g. `-H neighbor_degree`. Nothing of the main package is changed or compiled again.
+# the others, e.g. `ndbench run -m neighbor_degree`. Nothing of the main package is changed or compiled again.
 [build-system]
 # Without C++ code any other backend is fine, and CMakeLists.txt is not needed
 requires = ["scikit-build-core>=1.2", "nanobind>=3.1", "network-dismantling-bench"]

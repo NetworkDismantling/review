@@ -5,7 +5,7 @@ The applications are twofold: this project can be used either to dismantle netwo
 We welcome and encourage contributions from the community, being them new algorithms implementations or improvements.
 If we work together, we can make this project a great tool for the network science community.
 
-If you want to contribute, please read this document first, the ReadMe file, and the [Discussions](https://github.com/NetworkDismantling/review/discussions) section of the repository.
+If you want to contribute, please read this document first, the [README](README.md), and the [Discussions](https://github.com/NetworkDismantling/review/discussions) section of the repository.
 
 ### Pull requests
 
@@ -36,21 +36,31 @@ Changes that are cosmetic in nature and do not add anything substantial to the s
 
 * Do not open an issue on GitHub until you have collected positive feedback about the change. GitHub issues are primarily intended for bug reports and fixes.
 
+[Adding a method](docs/adding-a-method.md) explains how to integrate an algorithm. It can also stay in a repository of your own. To
+change the framework itself, read its [architecture](docs/architecture.md) first.
+
+### Before opening a pull request
+
+* Run the tests with `pixi run test`, and add those for what you changed. For GDM and CoreGDM, also `pixi run -e gdl test`.
+* If the change affects the nodes removed by a method, say it and explain why. `ndbench compare` runs a method and the code of its authors
+  on the same networks.
+* Update the documentation, and [CHANGES.md](CHANGES.md) if users must know.
+
+If you use a coding agent, its instructions are in [AGENTS.md](AGENTS.md). You are responsible for what it writes: review it, and make
+sure that every number and citation is real.
 
 ### Coding conventions
 
-Start reading our code and you'll get the hang of it. We optimize for usability, readability, modularity and performance (in that order).
+We optimize for usability, readability, modularity and performance, in this order.
 
-  * We indent using four spaces (soft tabs)
-  * We use named parameters for all methods that accept more than two parameters.
+  * We indent using four spaces (soft tabs).
+  * We use named parameters for all functions that accept more than two parameters.
   * This is open source software meant for the community:
     * Use the terminology and the notation of the Network Science field.
-    * Consider the people who will read your code, and make it look nice for them. 
+    * Consider the people who will read your code, and make it look nice for them.
     * The code you write should be easy to understand. Do not sacrifice clarity for brevity.
     * Use comments to explain code that may be confusing to others.
     * Make sure your code is well tested.
     * Make functions or methods small and simple. Avoid monolithic functions or methods.
-    * Reuse code whenever possible. Do not duplicate code. 
+    * Reuse code whenever possible. Do not duplicate code.
     * Prefer external libraries over writing your own code.
-
-

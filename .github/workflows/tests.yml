@@ -52,5 +52,5 @@ jobs:
       - name: Compare with the original programs
         if: matrix.environment == 'default'
         run: >
-          pixi run python -m network_dismantling.utils.compare_originals
+          pixi run ndbench compare
           --random 12 --threshold 0.2 --timeout 300 --output comparisons.csv

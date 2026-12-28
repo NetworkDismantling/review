@@ -115,7 +115,7 @@ class TestRun:
         # Minutes, while the other one is immediate
         process = subprocess.Popen(
             [sys.executable, "-m", "network_dismantling", "run", "-l", str(networks), "-F", "ring", "-j", "2",
-             "-o", str(results), "-m", "network_entanglement:beta=0.33", "degree"],
+             "-o", str(results), "-m", "EGND:runs=1000000", "degree"],
             stderr=subprocess.PIPE, text=True, start_new_session=True,
         )
         while not RunStore(results).completed_run_ids():

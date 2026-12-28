@@ -6,7 +6,7 @@ from graph_tool import Graph
 from network_dismantling import dismantler_wrapper
 from network_dismantling._sorters import dismantling_method
 from network_dismantling.greedy_reinsertion.reinsertion_interface import smallest_component
-from network_dismantling.multiscale_entanglement.entanglement_functions import (
+from network_dismantling.multiscale_entanglement.entanglement import (
     beta_large,
     beta_mid,
     beta_small,

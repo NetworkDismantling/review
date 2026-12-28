@@ -13,23 +13,13 @@ from logging import Logger, getLogger
 
 import numpy as np
 from graph_tool import Graph
-from graph_tool.spectral import adjacency
 from graph_tool.structure import label_components
 from scipy.sparse import csr_array, eye_array, triu
-from threadpoolctl import threadpool_limits
+
+from network_dismantling.common.laplacian import laplacian_eigenvectors, simple_adjacency
 
 # Rows of the arrays that are processed together. The arrays of a block fit in the cache of the processor
 BLOCK_SIZE = 64
-
-
-def simple_adjacency(network: Graph) -> csr_array:
-    """Return the adjacency matrix, without the self-loops and with one edge for the parallel ones."""
-    matrix = csr_array(adjacency(network))
-    matrix.setdiag(0)
-    matrix.eliminate_zeros()
-    matrix.data[:] = 1
-
-    return matrix
 
 
 def time_scales(smallest_eigenvalue: float) -> np.ndarray:
@@ -111,9 +101,7 @@ def vertex_entanglement_scores(network: Graph,
     if num_components == num_nodes:
         return np.zeros(num_nodes)  # There are no edges
 
-    # With more threads, the eigenvectors would depend on their number
-    with threadpool_limits(1):
-        eigenvalues, eigenvectors = np.linalg.eigh(np.diag(matrix.sum(axis=1)) - matrix.toarray())
+    eigenvalues, eigenvectors = laplacian_eigenvectors(matrix)
     logger.debug(f"Eigenvectors computed. There are {num_components} components")
 
     new_eigenvalues = approximate_eigenvalues(matrix, eigenvalues, eigenvectors)

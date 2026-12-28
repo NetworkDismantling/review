@@ -119,8 +119,9 @@ The algorithms were written again as modules, and the previous programs are in `
 A port is accepted if it removes the same nodes in the same order, on random and on real networks: random networks have many equal
 scores, that show differences in how ties are broken. The known differences are in the [changes](../CHANGES.md).
 
-The programs are compiled with their Makefile when they are compared. Each function in `original/__init__.py` writes the network to a
-temporary file, runs the program with `LogPipe` for its output, and reads the nodes.
+The programs are compiled with their Makefile when they are compared, except that of Network Entanglement, which is in Python. Each
+function in `original/__init__.py` writes the network to a temporary file, runs the program with `LogPipe` for its output, and reads
+the nodes, or their scores.
 
 ## Environments
 

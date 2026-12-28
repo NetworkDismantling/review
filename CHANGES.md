@@ -24,7 +24,6 @@ Some results of this version are different, for the reasons given below for each
   before also with Vertex Entanglement, some of the nodes removed could depend on the number of processors.
 - Compressed networks (e.g. `.gt.xz`) are read directly.
 - The `random` heuristic has a seed, 0 by default. Before, every run was different.
-- Network Entanglement can use more threads. Its results are the same with any number of them.
 - Messages are written to the standard error, so that the output of a command can be saved.
 
 ## Pixi Environment Overhaul
@@ -101,6 +100,18 @@ Some results of this version are different, for the reasons given below for each
 - `MSR` puts back the nodes starting from all those chosen by Min-Sum, as its authors do. `MS+smallest_component` is another method: it starts from the run of `MS`, that ends when the target is reached.
 - If the algorithm does not find a network without cycles, the run fails with an error.
 - The compiled module of Min-Sum is GPLv2 only, as the code it derives from. It is independent of the C++ core, which is GPLv3 and breaks the remaining trees with its own implementation.
+
+## Network Entanglement
+
+- Network Entanglement (NE) computes the eigenvalues of the network once, and from them the exact change due to each node. Before,
+  it computed all of them again without each node. It takes seconds instead of hours on networks with a few thousand nodes, and
+  the scores are the same but for the rounding, on networks without self-loops.
+- Nodes whose scores only differ by the rounding error are tied, and sorted by index. Their order used to be arbitrary, and the
+  number of removals can change slightly.
+- Self-loops are ignored. Before, they gave a wrong Laplacian matrix: **run NE again on the networks with self-loops**. The number of
+  removals can change a lot, in both directions (e.g. from 392 to 78 on arenas-meta, from 281 to 378 on power-eris1176, with beta 0.33).
+- It can use more threads (`--threads`), with the same result.
+- The code of the authors is in `original/`, for `ndbench compare`.
 
 ## Vertex Entanglement
 

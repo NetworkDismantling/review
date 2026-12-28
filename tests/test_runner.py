@@ -213,7 +213,7 @@ class TestManyJobs:
         path = tmp_path / "ring.gt"
         circular_graph(3000).save(str(path))
         store = RunStore(tmp_path / "runs")
-        slow = "network_entanglement:beta=0.33"  # Minutes
+        slow = "EGND:runs=1000000"  # Minutes
         variants = with_dependencies(parse_variants([f"{slow}+smallest_component:order=degree", "degree"]))
 
         failures = run_grid([path], variants, 0.1, store, jobs=2, timeout=5)

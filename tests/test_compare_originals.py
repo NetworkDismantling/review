@@ -3,6 +3,7 @@ import csv
 import shutil
 from functools import partial
 from pathlib import Path
+from subprocess import TimeoutExpired
 
 import pytest
 
@@ -64,8 +65,14 @@ def test_failures_are_not_successes(compare, monkeypatch):
     assert compare() == {"failed": 30}
 
 
-def test_timeouts_are_not_successes(compare):
-    assert compare(timeout=0) == {"timeout": 30}
+def test_timeouts_are_not_successes(compare, monkeypatch):
+    # Not the program of the authors with a very short limit: sometimes it ends before the time is checked
+    def slow(*, generator_args, **kwargs):
+        assert generator_args["timeout"] == 5
+        raise TimeoutExpired("original", 5)
+
+    monkeypatch.setitem(original.ORIGINALS, "CollectiveInfluence", slow)
+    assert compare(timeout=5) == {"timeout": 30}
 
 
 def test_results_are_not_overwritten(compare, output):

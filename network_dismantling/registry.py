@@ -62,7 +62,7 @@ _TYPE_NAMES = {bool: "true or false", int: "an integer", float: "a decimal numbe
 # Arguments that every method receives
 _RESERVED_NAMES = {
     "network", "removals", "removed", "stop_condition", "threshold", "network_name", "logger", "generator_args",
-    "predictor", "dismantler", "sorting_function", "executor", "pool_size", "mp_manager",
+    "predictor", "dismantler", "sorting_function", "num_threads",
 }
 # Target size of the LCC for a reinsertion: the one of the dismantling, or the size that the run
 # without reinsertion reached, which may be smaller
@@ -652,7 +652,7 @@ class MethodVariant:
             dependency_removals: Static IDs of the nodes removed by the :attr:`dependency`, in order.
             dependency_lcc_size: Size of the LCC after those removals.
             logger: Logger instance.
-            **kwargs: Other arguments for the method.
+            **kwargs: Other arguments for the method, e.g. ``num_threads``.
 
         Returns:
             The output of the method, a mapping or a DataFrame.

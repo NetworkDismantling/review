@@ -15,374 +15,173 @@
 #
 #   You should have received a copy of the GNU General Public License
 #   along with the code.  If not, see <http://www.gnu.org/licenses/>.
+"""Compare the methods in a table, as percentages of the best one for each network.
 
-from argparse import ArgumentParser
-from operator import itemgetter
+The best method on a network has 100, and one that needs twice as much has 200. The last row is the average
+over the networks. Methods without reinsertion come first, from the best to the worst.
+
+Synthetic networks can be grouped by the parameters of their model, that are read from their names. E.g.
+Erdos_Renyi_n1000_m3000_undirected_1 is an instance of ER (1k).
+"""
+import logging
 from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
-import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
-import seaborn as sns
+import parse
 
-from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
-from network_dismantling.plot import get_short_name, rename_networks, replace_labels
+from network_dismantling.common.cli_arguments import (
+    add_results_arguments,
+    add_verbosity_argument,
+    make_parser,
+    setup_logging,
+)
+from network_dismantling.common.humanize_helper import intword
+from network_dismantling.common.storage.run_frame import read_run_frame
+from network_dismantling.plot import get_short_name, rename_networks, replace_labels, select_runs
 from network_dismantling.registry import all_variants
 
-pd.options.mode.chained_assignment = None
+logger = logging.getLogger(__name__)
 
-# TODO REMOVE THIS FILTER
-review_networks = [
-    "arenas-meta",
-    "dimacs10-celegansneural",
-    "foodweb-baydry",
-    "foodweb-baywet",
-    "maayan-figeys",
-    "maayan-foodweb",
-    "maayan-Stelzl",
-    "maayan-vidal",
-    "moreno_propro",
-    "cfinder-google",
-    "cit-HepPh",
-    "citeseer",
-    "com-amazon",
-    "com-dblp",
-    "dblp-cite",
-    "dimacs10-polblogs",
-    "econ-wm1",
-    "linux",
-    "p2p-Gnutella06",
-    "p2p-Gnutella31",
-    "subelj_jdk_jdk",
-    "subelj_jung-j_jung-j",
-    "web-EPA",
-    "web-NotreDame",
-    "web-Stanford",
-    "web-webbase-2001",
-    "wordnet-words",
-    "advogato",
-    "com-youtube",
-    "corruption",
-    "digg-friends",
-    "douban",
-    "ego-twitter",
-    "email-EuAll",
-    "hyves",
-    "librec-ciaodvd-trust",
-    "librec-filmtrust-trust",
-    "loc-brightkite",
-    "loc-gowalla",
-    "moreno_crime_projected",
-    "moreno_train_train",
-    "munmun_digg_reply_LCC",
-    "munmun_twitter_social",
-    "opsahl-ucsocial",
-    "pajek-erdos",
-    "petster-cat-household",
-    "petster-catdog-household",
-    "petster-hamster",
-    "slashdot-threads",
-    "slashdot-zoo",
-    "soc-Epinions1",
-    "twitter_LCC",
-    "ARK201012_LCC",
-    "dimacs9-COL",
-    "dimacs9-NY",
-    "eu-powergrid",
-    "gridkit-eupowergrid",
-    "gridkit-north_america",
-    "inf-USAir97",
-    "internet-topology",
-    "london_transport_multiplex_aggr",
-    "opsahl-openflights",
-    "opsahl-powergrid",
-    "oregon2_010526",
-    "power-eris1176",
-    "roads-california",
-    "roads-northamerica",
-    "roads-sanfrancisco",
-    "route-views",
-    "tech-RL-caida",
-]
-
-sns.set_theme(context="talk",
-              style="whitegrid",
-              palette="deep",
-              font="sans-serif",
-              font_scale=1,
-              color_codes=True,
-              # rc={'figure.figsize': (15.21, 10.75)},
-              # rc={
-              #     'figure.figsize': (11.7, 8.27),
-              #     'text.usetex': True,
-              #     'text.latex.preamble': r'\usepackage{icomma}',
-              #     "font.family": "serif",
-              #     "font.serif": [],  # use latex default serif font
-              #     "font.sans-serif": ["DejaVu Sans"],  # use a specific sans-serif font
-              # },
-              )
-
-
-def load_and_display_df(args):
-    df = read_run_frame(args.file)
-
-    display_df(args, df)
-
-
-def display_df(args, df, print=print):
-    if args.sort_column == "average_dmg":
-        df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
-
-    if args.query is not None:
-        df.query(args.query, inplace=True)
-    check_threshold(df)
-
-    # Filter DFs
-    columns = ["network", "heuristic", args.sort_column, "static"]
-    df = df.loc[:, columns]
-
-    # Sort DF
-    df.sort_values(by=[args.sort_column],
-                   ascending=(not args.sort_descending),
-                   inplace=True,
-                   )
-
-    # # TODO REMOVE THIS FILTER
-    # df = df.loc[(df["network"].isin(review_networks))]
-
-    df.reset_index(inplace=True, drop=True)
-
-    df["heuristic"] = df["heuristic"].map({name: get_short_name(name) for name in df["heuristic"].unique()})
-    df["network"] = df["network"].apply(lambda x: rename_networks.get(x, x))
-
-    # Rename heuristic names
-    df.replace({
-        "heuristic": replace_labels
-    },
-        inplace=True
-    )
-
-    df.columns = [x.title() for x in df.columns]
-
-    df = df.pivot_table(index=args.index.title(),
-                        columns=args.columns.title(),
-                        values=args.sort_column.title(),
-                        )
-
-    if args.row_nan:
-        df.dropna(axis='index', inplace=True)
-    if args.col_nan:
-        df.dropna(axis='columns', inplace=True)
-
-    if args.index == "Network":
-        df: pd.DataFrame
-
-        df = df.div(df.min(axis='columns',
-                           skipna=True,
-                           ),
-                    axis="index",
-                    )
-        df_sum = df.mean(axis=0).rename('Average')
-
-        df = df.reindex(reorder_heuristics(df_sum),
-                        axis="columns",
-                        )
-
-        output_df = pd.concat([df, df_sum.to_frame().T])
-
-    else:
-        df = df.div(df.min(axis='index'))
-
-        df_sum = df.mean(axis=1).rename('Average')
-
-        df = df.reindex(reorder_heuristics(df_sum),
-                        axis="index",
-                        )
-        output_df = pd.concat([df, df_sum], axis=1)
-
-    output_df *= 100
-    output_df = output_df.round(1)
-
-    df_sum *= 100
-    df_sum = df_sum.round(1)
-
-    df.clip(upper=3, inplace=True)
-
-    print(output_df)
-    print(df_sum)
-
-    for column in df.columns:
-        nan_num = np.count_nonzero(np.isnan(df[column]))
-        if nan_num:
-            print("{} NaN values in column {}".format(nan_num, column))
-
-    if args.output:
-        file = args.output / (
-            f"barplot_i{args.index}_c{args.columns}_q{args.query}.csv"
-        )
-
-        if not file.parent.exists():
-            file.parent.mkdir(parents=True)
-
-        output_df.to_csv(str(file), sep=',', index=True, header=True)
-
-        s = df.style.highlight_min(
-            # cellcolor:[HTML]{FFFF00};
-            # itshape:;
-        )
-        file = file.with_suffix(".tex")
-
-        s.to_latex(
-            str(file),
-            # column_format="rrrrr",
-            position="h",
-            position_float="centering",
-            hrules=True,
-            # label="table:5",
-            # caption="Styled LaTeX Table",
-            multirow_align="t",
-            multicol_align="r",
-        )
-        output_df.to_latex(str(file),
-                           index=True,
-                           header=True,
-                           sparsify=True,
-                           # float_format="%.0f",
-                           )
-
-    else:
-        plt.show()
-
-
-def reorder_heuristics(df_sum):
-    # TODO improve this, for instance by using the dismantler_methods information
-
-    sum_values = df_sum.to_dict()
-    order = list(map(itemgetter(0), sorted(sum_values.items(), key=itemgetter(1))))
-    # order = sorted(sum_values.keys())
-
-    includes_reinsertion = {variant.short_name: variant.includes_reinsertion for variant in all_variants()}
-
-    without_reinsertion = []
-    with_reinsertion = []
-    for heuristic in order:
-        # Renamed labels (see replace_labels) are not in the registry
-        if includes_reinsertion.get(heuristic, "+R" in heuristic):
-            with_reinsertion.append(heuristic)
-        else:
-            without_reinsertion.append(heuristic)
-
-    return without_reinsertion + with_reinsertion
-
-
-FUNCTION_MAP = {
-    'display_df': load_and_display_df,
+_SYNTHETIC_NAME = parse.compile("{type}_n{num_nodes:d}_{}_{instance_num:d}")
+# E.g. LFRp1_N16384_k6.0_maxk128_mu0.1_t12.2_t21.0_minc128_maxc640_S0_i10
+_LFR_NAME = parse.compile(
+    "{type}_N{num_nodes:d}_k{avg_degree:f}_maxk{max_degree:d}_mu{mu:f}_t1{t1:f}_t2{t2:f}"
+    "_minc{min_comm:d}_maxc{max_comm:d}{}_i{instance_num:d}"
+)
+_MODEL_NAMES = {
+    "Erdos_Renyi": "ER",
+    "planted_sbm": "SBM",
+    "static_power_law": "CM",
+    "LFRp1": "LFR p1",
 }
 
-if __name__ == "__main__":
-    parser = ArgumentParser(
-        description=""
-    )
 
-    parser.add_argument(
-        '--command',
-        type=str,
-        choices=FUNCTION_MAP.keys(),
-        default="display_df",
-        required=False
-    )
+def _parse_name(network: str, *patterns: parse.Parser) -> parse.Result:
+    result = next((result for pattern in patterns if (result := pattern.parse(network)) is not None), None)
+    if result is None:
+        raise ValueError(f"The name of {network} does not describe a synthetic network")
 
-    parser.add_argument(
-        "-f",
-        "--file",
-        type=Path,
-        default=None,
-        required=True,
-        nargs="*",
-        help="Input DataFrame file(s) location",
-    )
+    return result
 
-    parser.add_argument(
-        "-q",
-        "--query",
-        type=str,
-        default=None,
-        required=False,
-        help="Query the dataframe",
-    )
 
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        default=None,
-        required=False,
-        help="Output plot location",
-    )
+def _model_name(info: parse.Result) -> str:
+    return f"{_MODEL_NAMES.get(info['type'], info['type'])} ({intword(info['num_nodes'])})"
 
-    parser.add_argument(
-        "-s",
-        "--sort_column",
-        type=str,
-        default="r_auc",
-        required=False,
-        help="Column used to sort the entries",
-    )
-    parser.add_argument(
-        "-sa",
-        "--sort_descending",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Descending sorting",
-    )
 
-    parser.add_argument(
-        "-i",
-        "--index",
-        type=str,
-        default="Network",
-        required=False,
-        help="Column used as X axis",
-    )
-    parser.add_argument(
-        "-c",
-        "--columns",
-        type=str,
-        default="Heuristic",
-        required=False,
-        help="Column used as Y axis",
-    )
+def _real_row(network: str) -> Dict[str, Any]:
+    return {"Network": rename_networks.get(network, network)}
 
-    parser.add_argument(
-        "-P",
-        "--pivot",
-        default=False,
-        action="store_true",
-        help="Transpose axis",
-    )
-    parser.add_argument(
-        "-rn",
-        "--row_nan",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Drop any row with NaN values",
-    )
-    parser.add_argument(
-        "-cn",
-        "--col_nan",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Drop any column with NaN values",
-    )
 
-    args, cmdline_args = parser.parse_known_args()
+def _synthetic_row(network: str) -> Dict[str, Any]:
+    return {"Network": _model_name(_parse_name(network, _SYNTHETIC_NAME, _LFR_NAME))}
 
+
+def _lfr_row(network: str) -> Dict[str, Any]:
+    info = _parse_name(network, _LFR_NAME)
+
+    return {
+        "Name": _model_name(info),
+        "Num Nodes": info["num_nodes"],
+        "Avg Degree": info["avg_degree"],
+        "Max Degree": info["max_degree"],
+        "Mu": info["mu"],
+        "T1": info["t1"],
+        "T2": info["t2"],
+        "Min Comm": info["min_comm"],
+        "Max Comm": info["max_comm"],
+    }
+
+
+# How to get the row of a network from its name. Networks with the same row are averaged
+LAYOUTS: Dict[str, Callable[[str], Dict[str, Any]]] = {
+    "networks": _real_row,
+    "synthetic": _synthetic_row,
+    "lfr": _lfr_row,
+}
+
+
+def make_table(
+        df: pd.DataFrame,
+        metric: str = "r_auc",
+        layout: str = "networks",
+        descending: bool = False,
+        drop_incomplete: Optional[str] = None,
+) -> pd.DataFrame:
+    """Return the table: a row for each network, or group of networks, and a column for each method.
+
+    Args:
+        df: Output of :func:`~network_dismantling.plot.select_runs`.
+        metric: Column to compare.
+        layout: One of :data:`LAYOUTS`.
+        descending: Whether the highest value is the best.
+        drop_incomplete: Leave out the ``networks``, or the ``methods``, without some of the results.
+
+    Raises:
+        ValueError: If the name of a network cannot be read, or nothing is left.
+    """
+    rows = pd.DataFrame([LAYOUTS[layout](network) for network in df["network"]], index=df.index)
+    methods = df["heuristic"].map(get_short_name).replace(replace_labels).rename("Method")
+    table = pd.concat([rows, methods, df[metric]], axis="columns").pivot_table(
+        index=list(rows.columns), columns="Method", values=metric, aggfunc="mean",
+    )
+    if drop_incomplete is not None:
+        table = table.dropna(axis={"networks": "index", "methods": "columns"}[drop_incomplete])
+    if table.empty:
+        raise ValueError("No network has the results of all the methods")
+
+    best = table.max(axis="columns") if descending else table.min(axis="columns")
+    table = 100 * table.div(best, axis="index")
+    average = table.mean(axis="index")
+    table = table[_by_reinsertion(average.sort_values(ascending=not descending).index)]
+
+    label = ("Average", *[""] * (table.index.nlevels - 1))
+    table.loc[label if len(label) > 1 else label[0], :] = average
+
+    return table.round(1)
+
+
+def _by_reinsertion(methods: Sequence[str]) -> List[str]:
+    """Put the methods with a reinsertion after the others."""
+    includes_reinsertion = {variant.short_name: variant.includes_reinsertion for variant in all_variants()}
+
+    # Renamed labels (see replace_labels) are not in the registry
+    return sorted(methods, key=lambda method: includes_reinsertion.get(method, "+R" in method))
+
+
+def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:
+    parser = make_parser(__doc__, prog)
+    add_results_arguments(parser)
+    parser.add_argument("--layout", choices=LAYOUTS, default="networks",
+                        help="A row for each network, for each model of synthetic networks, or for each set of "
+                             "parameters of the LFR model (default: %(default)s)")
+    parser.add_argument("--drop-incomplete", choices=["networks", "methods"],
+                        help="Leave out the networks, or the methods, without some of the results")
+    parser.add_argument("--pivot", action="store_true", help="The methods on the rows")
+    parser.add_argument("-o", "--output", type=Path, metavar="DIR", help="Also save the table, as CSV and LaTeX files")
+    add_verbosity_argument(parser)
+    args = parser.parse_args(argv)
+    setup_logging(args.verbosity)
+
+    try:
+        runs = select_runs(read_run_frame(args.results), args.query)
+        table = make_table(runs, args.metric, args.layout, args.descending, args.drop_incomplete)
+    except (FileNotFoundError, ValueError) as e:
+        parser.error(str(e))
+
+    for method, num_missing in table.isna().sum().items():
+        if num_missing:
+            logger.warning(f"{method} has no results for {num_missing} rows: its average is not comparable")
     if args.pivot:
-        buff = args.index
-        args.index = args.columns
-        args.columns = buff
+        table = table.T
+    print(table.to_string())
 
-    FUNCTION_MAP[args.command](args)
+    if args.output is not None:
+        args.output.mkdir(parents=True, exist_ok=True)
+        name = f"{args.layout}_{args.metric}"
+        table.to_csv(args.output / f"{name}.csv")
+        table.to_latex(args.output / f"{name}.tex", float_format="%.1f", sparsify=True, na_rep="")
+
+
+if __name__ == "__main__":
+    main()

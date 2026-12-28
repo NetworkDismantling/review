@@ -27,7 +27,6 @@ the target are dropped, as the dismantlers do.
 An imported run counts as done, and will not be repeated in the same store. To compare old and new
 results, import the old ones in a store of their own.
 """
-import argparse
 import logging
 import re
 from collections import Counter
@@ -42,7 +41,15 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from graph_tool import Graph
 
-from network_dismantling.common.dataset_providers import list_files, load_single_network
+from network_dismantling.common.cli_arguments import (
+    add_network_arguments,
+    fraction,
+    make_parser,
+    results_directory,
+    selected_networks,
+    setup_logging,
+)
+from network_dismantling.common.dataset_providers import load_network, network_name
 from network_dismantling.common.evaluation import evaluate_removals
 from network_dismantling.common.reinsertion import NO_REINSERTION, num_neighbors
 from network_dismantling.common.removal import Removal
@@ -65,7 +72,7 @@ LEGACY_NAMES = {
 }
 # Parameters whose value was not saved. The runs are stored without them, and do not count as those of the
 # current method. The seed of Explosive Immunization was the time at which it was run
-UNKNOWN_PARAMETERS = {"ExplosiveImmunization": {"seed"}}
+UNKNOWN_PARAMETERS = {"ExplosiveImmunization": {"seed"}, "random": {"seed"}}
 
 # Every run has all its removals: a few of them can be large
 ROWS_AT_A_TIME = 32
@@ -351,7 +358,7 @@ class Importer:
         # Different networks may have the same name: only one of them agrees with the removals
         self.network_files: Dict[str, List[Path]] = {}
         for path in network_files:
-            self.network_files.setdefault(path.stem, []).append(path)
+            self.network_files.setdefault(network_name(path), []).append(path)
 
         self.store = store
         self.threshold = threshold
@@ -364,7 +371,7 @@ class Importer:
         self._load_network = lru_cache(maxsize=NETWORKS_IN_MEMORY)(self._load_network)
 
     def _load_network(self, path: Path) -> LoadedNetwork:
-        graph = load_single_network(path.stem, path, logger=self.logger)
+        graph = load_network(path, logger=self.logger)
         static_id = graph.vertex_properties["static_id"].a.tolist()
 
         return LoadedNetwork(graph, network_hash(graph), {node_id: vertex for vertex, node_id in enumerate(static_id)})
@@ -490,35 +497,29 @@ class Importer:
         return self._removed[run_id]
 
 
-def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("dummy")) -> Counter:
-    """Import the files and return how many runs were imported or not. See :attr:`Importer.counts`."""
-    importer = Importer(list_files(args.location), RunStore(args.output), args.threshold, logger)
-    importer.import_files(args.file)
+def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:
+    parser = make_parser(__doc__, prog)
+    parser.add_argument("files", type=Path, nargs="+", metavar="FILE", help="Old CSV or Parquet files")
+    add_network_arguments(parser)
+    parser.add_argument("-o", "--output", type=results_directory, required=True, metavar="DIR",
+                        help="Where the results are stored")
+    parser.add_argument("-t", "--threshold", type=fraction,
+                        help="Target size of the LCC, as a fraction of the network, if it is neither in the file "
+                             "nor in the name of its folder")
+    args = parser.parse_args(argv)
+    setup_logging()
+    for path in args.files:
+        if not path.is_file():
+            parser.error(f"{path} is not a file")
+
+    logger = logging.getLogger(__name__)
+    importer = Importer(selected_networks(parser, args), RunStore(args.output), args.threshold, logger)
+    importer.import_files(args.files)
     outcomes = ("imported", "cut at the target", "with a different SLCC", "already stored", "rejected")
     logger.info(f"Runs: {', '.join(f'{importer.counts[outcome]} {outcome}' for outcome in outcomes)}")
-
-    return importer.counts
+    if importer.counts["rejected"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(format="%(asctime)s :: %(levelname)-8s :: %(message)s", level=logging.INFO)
-
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-f", "--file", type=Path, required=True, nargs="+", help="Old CSV or Parquet files")
-    parser.add_argument("-l", "--location", type=Path, required=True, nargs="+",
-                        help="Directories of the networks, whose files have the names written in the results")
-    parser.add_argument("-o", "--output", type=Path, required=True, help="Directory where the results are stored")
-    parser.add_argument("-t", "--threshold", type=float,
-                        help="Target size of the LCC, as a fraction of the network, if it is neither in the file "
-                             "nor in the name of its folder")
-
-    args = parser.parse_args()
-    for path in args.file:
-        if not path.is_file():
-            parser.error(f"{path} is not a file.")
-    if args.output.is_file():
-        parser.error(f"{args.output} is not a directory.")
-
-    counts = main(args, logger=logging.getLogger(__name__))
-    if counts["rejected"]:
-        raise SystemExit(1)
+    main()

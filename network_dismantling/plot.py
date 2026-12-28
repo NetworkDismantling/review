@@ -16,20 +16,31 @@
 #   You should have received a copy of the GNU General Public License
 #   along with the code.  If not, see <http://www.gnu.org/licenses/>.
 
+"""Plot the size of the LCC after each removal, one figure for each network.
 
+For each method there is only the best run, according to the metric.
+"""
 import logging
-from argparse import ArgumentParser, Namespace
 from operator import itemgetter
 from pathlib import Path
+from typing import Optional, Sequence
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 from matplotlib.ticker import MaxNLocator
 
-from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
+from network_dismantling.common.cli_arguments import (
+    add_results_arguments,
+    add_verbosity_argument,
+    make_parser,
+    positive_int,
+    setup_logging,
+)
 from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
 from network_dismantling.registry import MethodVariant, find_variant
+
+logger = logging.getLogger(__name__)
 
 column_duplicates = [
     "network",
@@ -67,20 +78,6 @@ replace_labels = {
     "Degree (dynamic)": "AD",
 }
 
-# Define run columns to match the runs
-run_columns = [
-    # "removals",
-    "slcc_peak_at",
-    "lcc_size_at_peak",
-    "slcc_size_at_peak",
-    "r_auc",
-    # TODO
-    "seed",
-    "idx",
-    "rem_num",
-    # "features"
-]
-
 rename_networks = {
     "moreno_blogs_blogs": "moreno_blogs",
     "moreno_health_health": "moreno_health",
@@ -90,51 +87,119 @@ rename_networks = {
     "subelj_jung-j_jung-j": "subelj_jung-j",
 }
 
-filtered_columns = ["network", "removals", "model_seed", "seed",
-                    # "learning_rate", "weight_decay",
-                    "negative_slope",
-                    "bias", "concat", "removals_num", "dropout"]
+# The networks of the review. A query can use them: network in @review_networks
+review_networks = [
+    "arenas-meta",
+    "dimacs10-celegansneural",
+    "foodweb-baydry",
+    "foodweb-baywet",
+    "maayan-figeys",
+    "maayan-foodweb",
+    "maayan-Stelzl",
+    "maayan-vidal",
+    "moreno_propro",
+    "cfinder-google",
+    "cit-HepPh",
+    "citeseer",
+    "com-amazon",
+    "com-dblp",
+    "dblp-cite",
+    "dimacs10-polblogs",
+    "econ-wm1",
+    "linux",
+    "p2p-Gnutella06",
+    "p2p-Gnutella31",
+    "subelj_jdk_jdk",
+    "subelj_jung-j_jung-j",
+    "web-EPA",
+    "web-NotreDame",
+    "web-Stanford",
+    "web-webbase-2001",
+    "wordnet-words",
+    "advogato",
+    "com-youtube",
+    "corruption",
+    "digg-friends",
+    "douban",
+    "ego-twitter",
+    "email-EuAll",
+    "hyves",
+    "librec-ciaodvd-trust",
+    "librec-filmtrust-trust",
+    "loc-brightkite",
+    "loc-gowalla",
+    "moreno_crime_projected",
+    "moreno_train_train",
+    "munmun_digg_reply_LCC",
+    "munmun_twitter_social",
+    "opsahl-ucsocial",
+    "pajek-erdos",
+    "petster-cat-household",
+    "petster-catdog-household",
+    "petster-hamster",
+    "slashdot-threads",
+    "slashdot-zoo",
+    "soc-Epinions1",
+    "twitter_LCC",
+    "ARK201012_LCC",
+    "dimacs9-COL",
+    "dimacs9-NY",
+    "eu-powergrid",
+    "gridkit-eupowergrid",
+    "gridkit-north_america",
+    "inf-USAir97",
+    "internet-topology",
+    "london_transport_multiplex_aggr",
+    "opsahl-openflights",
+    "opsahl-powergrid",
+    "oregon2_010526",
+    "power-eris1176",
+    "roads-california",
+    "roads-northamerica",
+    "roads-sanfrancisco",
+    "route-views",
+    "tech-RL-caida",
+]
 
 
-def load_and_display_df(args: Namespace) -> None:
-    df = read_run_frame(args.file, include_removals=True)
+def select_runs(df: pd.DataFrame, query: Optional[str]) -> pd.DataFrame:
+    """Return the runs to compare, with one more metric.
 
-    display_df(df, args)
+    It is ``average_dmg``, the fraction of the network outside the LCC, for each removal up to the peak of
+    the SLCC.
 
+    Args:
+        df: Output of :func:`~network_dismantling.common.storage.run_frame.read_run_frame`.
+        query: Which runs, see :meth:`pandas.DataFrame.query`. By default, all.
 
-def prepare_df(df: pd.DataFrame, args: Namespace) -> None:
-    if args.query is not None:
-        df.query(args.query, inplace=True)
+    Raises:
+        ValueError: If the query is not valid, or the runs have different thresholds, or there are none.
+    """
+    df = df.assign(average_dmg=(1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"])
+    if query is not None:
+        try:
+            df = df.query(query)
+        except (NameError, SyntaxError, TypeError) as e:
+            raise ValueError(f"The query '{query}' is not valid: {e}") from None
+    if df.empty:
+        raise ValueError("No results match the query")
     check_threshold(df)
 
-    if args.sort_column == "average_dmg":
-        df["average_dmg"] = (1 - df["lcc_size_at_peak"] / df["network_size"]) / df["slcc_peak_at"]
+    return df
 
-    sort_by = [args.sort_column]
-    if "rem_num" in df.columns:
-        if args.sort_column == "r_auc":
-            sort_by.append("rem_num")
-        elif args.sort_column == "rem_num":
-            sort_by.append("r_auc")
-    else:
-        logger.warning("rem_num not in df.columns, not sorting by rem_num")
 
-    # Sort the dataframe
-    df.sort_values(by=sort_by,
-                   ascending=(not args.sort_descending),
-                   inplace=True,
-                   )
+def best_runs(df: pd.DataFrame, metric: str, descending: bool = False) -> pd.DataFrame:
+    """Return the best run of each method on each network, from the best method.
 
-    df["idx"] = df.index
+    Args:
+        df: Output of :func:`select_runs`.
+        metric: Column to compare.
+        descending: Whether the highest value is the best.
+    """
+    # If the metric is the same for two runs, compare another one
+    sort_by = [metric, *{"r_auc": ["rem_num"], "rem_num": ["r_auc"]}.get(metric, [])]
 
-    # Remove duplicates
-    df.drop_duplicates(subset=column_duplicates,
-                       keep="first",
-                       inplace=True,
-                       )
-
-    # df.loc[:, "lcc_size_at_peak"] *= 100
-    # df.loc[:, "slcc_size_at_peak"] *= 100
+    return df.sort_values(by=sort_by, ascending=not descending).drop_duplicates(subset=column_duplicates, keep="first")
 
 
 def _find_variant(heuristic: str) -> MethodVariant | None:
@@ -151,251 +216,107 @@ def get_short_name(heuristic: str) -> str:
     return heuristic if variant is None else variant.short_name
 
 
-def display_df(df: pd.DataFrame, args: Namespace) -> None:
-    prepare_df(df, args)
+def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str) -> None:
+    """Save a figure for each network.
 
-    print(f"Storing to {args.output}")
+    Args:
+        df: Output of :func:`best_runs`.
+        output: Directory of the figures.
+        show_first: How many methods to plot, from the best.
+        context: Size of the elements, see :func:`seaborn.set_theme`.
+    """
+    sns.set_theme(context=context, style="ticks", palette="deep", font="sans-serif", color_codes=True)
+    output.mkdir(parents=True, exist_ok=True)
 
-    groups = df.groupby("network")
-    for network_name, group_df in groups:
+    for network_name, group_df in df.groupby("network"):
         num_runs = group_df.shape[0]
-        group_df = group_df.head(args.show_first)
+        group_df = group_df.head(show_first)
 
-        group_df_filtered = group_df.loc[:, [x for x in group_df.columns if
-                                             x not in filtered_columns]
-        ]
+        summary = group_df[["heuristic", "rem_num", "r_auc", "average_dmg"]].to_string(index=False)
+        logger.info(f"Network {network_name}, showing first {len(group_df)}/{num_runs} runs:\n{summary}\n")
 
-        group_df_filtered["heuristic"] = group_df_filtered["heuristic"].apply(get_short_name)
-        logger.info("Network {}, showing first {}/{} runs:\n{}\n".format(network_name,
-                                                                         group_df.shape[0],
-                                                                         num_runs,
-                                                                         group_df_filtered.set_index("idx")
-                                                                         )
-                    )
+        max_num_removals = 0
 
-        if args.plot:
-            sns.set_theme(context=f"{args.context}",
-                          style="ticks",
-                          palette="deep",
-                          font="sans-serif",
-                          font_scale=1,
-                          color_codes=True,
-                          # rc={'figure.figsize': (15.21, 10.75)},
-                          # rc={
-                          #     'figure.figsize': (11.7, 8.27),
-                          #     'text.usetex': True,
-                          #     'text.latex.preamble': r'\usepackage{icomma}',
-                          #     "font.family": "serif",
-                          #     "font.serif": [],  # use latex default serif font
-                          #     "font.sans-serif": ["DejaVu Sans"],  # use a specific sans-serif font
-                          # },
-                          )
+        groups = group_df.groupby("heuristic", sort=True)
 
-            max_num_removals = 0
+        # Create new figure
+        fig, ax = plt.subplots()
 
-            groups = group_df.groupby("heuristic", sort=True)
+        for function_name, heuristic_df in groups:
+            variant = _find_variant(function_name)
+            heuristic_name = get_short_name(function_name)
 
-            # Create new figure
-            fig, ax = plt.subplots()
+            if heuristic_df.shape[0] > 1:
+                raise RuntimeError(f"There should be only one row per heuristic. "
+                                   f"Found {heuristic_df.shape[0]} for {heuristic_name} in network {network_name}"
+                                   )
 
-            # zindex = len(groups)
-            for function_name, heuristic_df in groups:
-                variant = _find_variant(function_name)
-                heuristic_name = get_short_name(function_name)
+            removals = heuristic_df["removals"].iloc[0]
 
-                if heuristic_df.shape[0] > 1:
-                    raise RuntimeError(f"There should be only one row per heuristic. "
-                                       f"Found {heuristic_df.shape[0]} for {heuristic_name} in network {network_name}"
-                                       )
+            num_removals = len(removals)
+            max_num_removals = max(max_num_removals, num_removals)
 
-                heuristic_df.reset_index(drop=True, inplace=True)
+            color = variant.plot_color if variant is not None else None
+            marker = "o" if variant is not None and variant.includes_reinsertion else "s"
 
-                infos = heuristic_df.loc[0, :]
+            # TODO Improve this
+            x = list(map(itemgetter("removal_num"), removals))
+            y = list(map(itemgetter("lcc_size"), removals))
 
-                removals = infos.pop("removals")
-                # Handle both CSV (string) and Parquet (already deserialized) formats
-                # if isinstance(removals, str):
-                #     removals = literal_eval(removals)
-                # elif hasattr(removals, 'tolist'):  # numpy array
-                #     removals = removals.tolist()
-                # else: already a list, use as-is
-                
-                num_removals = len(removals)
-                max_num_removals = max(max_num_removals, num_removals)
+            plt.plot(x, y,
+                     f'-{marker}',
+                     markersize=4,
+                     linewidth=2,
+                     color=color,
+                     label=str(heuristic_name)
+                     )
 
-                color = variant.plot_color if variant is not None else None
-                marker = "o" if variant is not None and variant.includes_reinsertion else "s"
+        fig.gca().set_xbound(lower=1)
 
-                # TODO Improve this
-                x = list(map(itemgetter("removal_num"), removals))
-                y = list(map(itemgetter("lcc_size"), removals))
+        fig.gca().xaxis.set_major_locator(MaxNLocator(integer=True))
 
-                plt.plot(x, y,
-                         f'-{marker}',
-                         markersize=4,
-                         linewidth=2,
-                         color=color,
-                         # zorder=zindex,
-                         label=str(heuristic_name)
-                         )
-                # zindex -= 1
+        # Add labels
+        plt.xlabel('Number of removed nodes')
+        plt.ylabel('LCC Size')
 
-            fig.gca().set_xbound(lower=1)
+        # Rotate xticks
+        plt.xticks(rotation=30)
 
-            fig.gca().xaxis.set_major_locator(MaxNLocator(integer=True))
+        # Despine the plot
+        sns.despine()
 
-            # Add labels
-            plt.xlabel('Number of removed nodes')
-            plt.ylabel('LCC Size')
+        plt.legend(title="Method",
+                   bbox_to_anchor=(1.05, 0.5),
+                   loc="center left",
+                   borderaxespad=0.,
+                   frameon=False,
+                   )
 
-            # Rotate xticks
-            plt.xticks(rotation=30)
-
-            # Despine the plot
-            sns.despine()
-
-            plt.legend(title="Method",
-                       bbox_to_anchor=(1.05, 0.5),
-                       loc="center left",
-                       borderaxespad=0.,
-                       frameon=False,
-                       )
-
-            if args.output is None:
-                # plt.xlim(right=num_removals * (1.10))
-                plt.tight_layout()
-
-                plt.show()
-            else:
-                plt.xlim(right=max_num_removals * (1.05))
-
-                file = args.output / f"{network_name}.pdf"
-
-                if not file.parent.exists():
-                    file.parent.mkdir(parents=True)
-
-                plt.savefig(str(file), bbox_inches='tight')
-
-                # figLegend = pylab.figure()
-                #
-                # file = args.output / "legend.pdf"
-                # # produce a legend for the objects in the other figure
-                # pylab.figlegend(*ax.get_legend_handles_labels(),
-                #                 ncol=len(removals_list),
-                #                 loc='upper left',
-                #                 )
-                #
-                # figLegend.savefig(str(file), bbox_inches='tight')
-
-            plt.close('all')
+        plt.xlim(right=max_num_removals * 1.05)
+        plt.savefig(output / f"{network_name}.pdf", bbox_inches='tight')
+        plt.close('all')
 
 
-FUNCTION_MAP = {
-    'display_df': load_and_display_df,
-}
+def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:
+    parser = make_parser(__doc__, prog)
+    add_results_arguments(parser)
+    parser.add_argument("-o", "--output", type=Path, required=True, metavar="DIR", help="Directory of the figures")
+    parser.add_argument("--show-first", type=positive_int, default=15, metavar="N",
+                        help="Plot only the best N methods for each network (default: %(default)s)")
+    parser.add_argument("--context", default="paper", choices=["paper", "talk", "poster"],
+                        help="Size of the text and of the lines (default: %(default)s)")
+    add_verbosity_argument(parser)
+    args = parser.parse_args(argv)
+    setup_logging(args.verbosity)
+    if args.output.is_file():
+        parser.error(f"{args.output} is not a directory")
+
+    try:
+        df = select_runs(read_run_frame(args.results, include_removals=True), args.query)
+    except (FileNotFoundError, ValueError) as e:
+        parser.error(str(e))
+    plot_networks(best_runs(df, args.metric, args.descending), args.output, args.show_first, args.context)
+
 
 if __name__ == "__main__":
-    logger = logging.getLogger(__name__)
-    logger.setLevel(logging.INFO)
-    logger.addHandler(TqdmLoggingHandler())
-
-    parser = ArgumentParser(
-        description=""
-    )
-
-    parser.add_argument(
-        '--command',
-        type=str,
-        choices=FUNCTION_MAP.keys(),
-        default="display_df",
-        required=False
-    )
-
-    parser.add_argument(
-        "-f",
-        "--file",
-        type=Path,
-        default=None,
-        required=True,
-        nargs='+',
-        help="Output DataFrame file(s) location",
-    )
-
-    parser.add_argument(
-        "-q",
-        "--query",
-        type=str,
-        default=None,
-        required=False,
-        help="Query the dataframe",
-    )
-
-    parser.add_argument(
-        "-sf",
-        "--show_first",
-        type=int,
-        default=15,
-        required=False,
-        help="Show first N dismantling curves",
-    )
-
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        default=None,
-        required=True,
-        help="Output plot location",
-    )
-
-    parser.add_argument(
-        "-s",
-        "--sort_column",
-        type=str,
-        default="r_auc",
-        required=False,
-        help="Column used to sort the entries",
-    )
-    parser.add_argument(
-        "-sa",
-        "--sort_descending",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Descending sorting",
-    )
-
-    parser.add_argument(
-        "-P",
-        "--plot",
-        default=False,
-        required=False,
-        action="store_true",
-        help="Plot the dismantling curves",
-    )
-
-    parser.add_argument(
-        "-C",
-        "--context",
-        default="paper",
-        required=False,
-        help="Scaling of the plot",
-        choices=["paper", "talk", "poster"],
-    )
-    args, cmdline_args = parser.parse_known_args()
-
-    if args.output is not None:
-        args.output = args.output.resolve()
-
-        if args.output.exists() and not args.output.is_dir():
-            raise RuntimeError(f"Output path {args.output} is not a directory!")
-
-        if not args.output.exists():
-            args.output.mkdir(parents=True)
-
-        args.plot = True
-
-    if cmdline_args:
-        logger.warning(f"Unknown arguments: {cmdline_args}")
-
-    FUNCTION_MAP[args.command](args)
+    main()

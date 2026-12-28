@@ -29,7 +29,7 @@ from graph_tool import Graph
 from torch_geometric import seed_everything
 from tqdm.auto import tqdm
 
-from network_dismantling.common.dataset_providers import init_network_provider
+from network_dismantling.common.dataset_providers import find_networks, load_network
 from network_dismantling.common.logging import TqdmLoggingHandler
 from network_dismantling.GDM.features import compute_features
 from network_dismantling.GDM.inference import default_device, make_edge_index
@@ -79,9 +79,10 @@ def load_training_networks(location: Path, features: Sequence[str], target: str)
         ValueError: If there are no networks, or one has no property with the name of the target.
     """
     networks = []
-    for name, network in init_network_provider(location):
+    for path in find_networks([location]):
+        network = load_network(path)
         if target not in network.vertex_properties:
-            raise ValueError(f"The network {name} has no vertex property '{target}'")
+            raise ValueError(f"{path} has no vertex property '{target}'")
         networks.append(TrainingNetwork(
             x=torch.from_numpy(compute_features(network, features)).to(torch.float),
             edge_index=make_edge_index(network),

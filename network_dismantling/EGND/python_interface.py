@@ -1,5 +1,4 @@
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -24,6 +23,7 @@ from network_dismantling.registry import Parameter
 def EGND(network: Graph,
          runs: int,
          stop_condition: int,
+         num_threads: int = 1,
          logger: logging.Logger = logging.getLogger("dummy"),
          **kwargs) -> np.ndarray:
     """Ensemble GND, with unit costs: run GND from many initial vectors, and keep the shortest removal.
@@ -33,8 +33,9 @@ def EGND(network: Graph,
 
     Args:
         network: The network.
-        runs: Number of runs. They use all the available processors.
+        runs: Number of runs.
         stop_condition: Target size of the LCC.
+        num_threads: How many runs are made together. The result does not depend on it.
         logger: Logger instance.
 
     Returns:
@@ -46,7 +47,7 @@ def EGND(network: Graph,
     graph = to_core_graph(network)
 
     shortest = None
-    with ThreadPoolExecutor(os.process_cpu_count()) as executor:
+    with ThreadPoolExecutor(num_threads) as executor:
         # In the order of the seeds: the first of the shortest is kept, as in the original code
         for removed in executor.map(lambda seed: ensemble_gnd_run(graph, stop_condition, seed), ensemble_seeds(runs)):
             if shortest is None or len(removed) < len(shortest):

@@ -33,7 +33,7 @@ import numpy as np
 from graph_tool import Graph
 
 from network_dismantling.common.core import to_core_graph
-from network_dismantling.common.dataset_providers import list_files, load_single_network
+from network_dismantling.common.dataset_providers import find_networks, load_network, network_name
 from network_dismantling.GDM._native import best_attacks
 
 
@@ -78,7 +78,7 @@ def add_target(path: Path, output: Path, threshold: Optional[Decimal], removals_
         threshold: Target size of the LCC, as a fraction. The property is called e.g. ``t_0.18``.
         removals_num: Number of removals, if there is no threshold. The property is called e.g. ``k_4``.
     """
-    network = load_single_network(path.stem, path)
+    network = load_network(path)
     if removals_num is None:
         name = f"t_{threshold}"
         values = best_attack_frequencies(
@@ -89,14 +89,14 @@ def add_target(path: Path, output: Path, threshold: Optional[Decimal], removals_
         values = best_attack_frequencies(network, removals_num=removals_num)
 
     network.vertex_properties[name] = network.new_vertex_property("double", vals=values)
-    output_path = output / f"{path.stem}.gt"
+    output_path = output / f"{network_name(path)}.gt"
     network.save(str(output_path))
 
     return output_path
 
 
 def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("dummy")) -> None:
-    paths = list_files(args.location, filter=args.filter)
+    paths = find_networks([args.location], args.filter)
     args.output.mkdir(parents=True, exist_ok=True)
 
     add_target_to = partial(
@@ -112,7 +112,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-l", "--location", type=Path, required=True, help="Directory of the networks")
-    parser.add_argument("-F", "--filter", default="*", nargs="*", help="Filter on the names of the networks")
+    parser.add_argument("-F", "--filter", default=["*"], nargs="+", help="Filter on the names of the networks")
     parser.add_argument("-o", "--output", type=Path, required=True,
                         help="Directory where the networks are saved, with the target as a vertex property")
     parser.add_argument("-j", "--jobs", type=int, default=1, help="Number of networks to process together")

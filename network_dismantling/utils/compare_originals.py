@@ -10,7 +10,6 @@ There is a row for each comparison in the output file, written as soon as it is 
 is 1 if any comparison finds a difference or fails. Those that reach the time limit are reported, but
 they say nothing about the result.
 """
-import argparse
 import csv
 import logging
 from collections import Counter
@@ -19,18 +18,29 @@ from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 from subprocess import TimeoutExpired
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from graph_tool import Graph, seed_rng
 from graph_tool.generation import circular_graph, lattice, price_network
 
 from network_dismantling import dismantling_methods
-from network_dismantling.common.dataset_providers import list_files, load_single_network
+from network_dismantling.common.cli_arguments import (
+    add_max_nodes_argument,
+    add_network_arguments,
+    add_threshold_argument,
+    make_parser,
+    parse_variants,
+    positive_float,
+    selected_networks,
+    setup_logging,
+)
+from network_dismantling.common.dataset_providers import load_network, network_name
 from network_dismantling.common.removal import removal_node_ids
 from network_dismantling.common.storage.run_identity import collect_provenance, network_hash
-from network_dismantling.dismantler import parse_variants
 from network_dismantling.registry import DismantlingMethod, MethodVariant
+
+logger = logging.getLogger(__name__)
 
 IDENTICAL, DIFFERENT, TIMEOUT, FAILED = "identical", "different", "timeout", "failed"
 
@@ -141,28 +151,26 @@ def random_networks(number: int, seed: int = 0) -> Iterator[Tuple[str, Graph]]:
         yield f"random_{kind}_{seed}_{i}", network
 
 
-def stored_networks(files: Iterable[Path], logger: logging.Logger) -> Iterator[Tuple[str, Graph]]:
-    """Load the networks one at a time.
-
-    Raises:
-        RuntimeError: If a network cannot be loaded.
-    """
-    for file in files:
-        network = load_single_network(file.stem, file, logger=logger)
-        if network is None:
-            raise RuntimeError(f"Failed to load {file}")
-
-        yield file.stem, network
-
-
-def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("dummy")) -> Counter:
+def compare_grid(
+        variants: Sequence[MethodVariant],
+        networks: Iterable[Tuple[str, Graph]],
+        threshold: float,
+        output: Path,
+        timeout: Optional[float] = None,
+) -> Counter:
     """Do all the comparisons, and return how many had each outcome.
 
+    Args:
+        variants: Variants to compare, without a reinsertion.
+        networks: Name and content of the networks.
+        threshold: Target size of the LCC, as a fraction of the network.
+        output: CSV file to create.
+        timeout: Time limit for each run of the original code, in seconds.
+
     Raises:
-        ValueError: If a method is not valid or has no original code, or there are no networks.
+        FileExistsError: If the file already exists.
+        ValueError: If a method has no original code, or a variant has a reinsertion.
     """
-    methods = args.heuristics or [key for key, method in dismantling_methods.items() if find_original(method)]
-    variants = parse_variants(methods)
     originals = {variant.method.key: find_original(variant.method) for variant in variants}
     missing = [key for key, original in originals.items() if original is None]
     if missing:
@@ -170,71 +178,80 @@ def main(args: argparse.Namespace, logger: logging.Logger = logging.getLogger("d
     if any(variant.reinsertion is not None for variant in variants):
         raise ValueError("The reinsertion is a separate step: compare the method without it")
 
-    # From the smallest file
-    files = list_files(args.location, max_num_vertices=args.max_num_vertices)
-    files = sorted(files, key=lambda file: file.stat().st_size)
-    if not files and not args.random:
-        raise ValueError("There are no networks")
-
     commit = collect_provenance([])["commit"]
     outcomes = Counter()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     # Never overwrite the results of another comparison
-    with args.output.open("x", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=[field.name for field in fields(Comparison)])
+    with output.open("x", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=[field.name for field in fields(Comparison)])
         writer.writeheader()
-        for networks in (random_networks(args.random), stored_networks(files, logger)):
-            for name, network in networks:
-                stop_condition = int(np.ceil(network.num_vertices() * args.threshold))
-                for variant in variants:
-                    try:
-                        result = compare(network, variant, originals[variant.method.key], stop_condition,
-                                         timeout=args.timeout, logger=logger)
-                    except Exception as e:
-                        logger.exception(f"{variant.key} failed on {name}: {e}")
-                        result = {"outcome": FAILED}
-                    comparison = Comparison(
-                        network=name,
-                        network_hash=network_hash(network),
-                        num_nodes=network.num_vertices(),
-                        num_edges=network.num_edges(),
-                        variant=variant.key,
-                        stop_condition=stop_condition,
-                        commit=commit,
-                        **result,
-                    )
-                    writer.writerow(asdict(comparison))
-                    output.flush()
-                    outcomes[comparison.outcome] += 1
-                    logger.info(f"{name}, {variant.key}: {comparison.outcome}")
+        for name, network in networks:
+            stop_condition = int(np.ceil(network.num_vertices() * threshold))
+            for variant in variants:
+                try:
+                    result = compare(network, variant, originals[variant.method.key], stop_condition,
+                                     timeout=timeout, logger=logger)
+                except Exception as e:
+                    logger.exception(f"{variant.key} failed on {name}: {e}")
+                    result = {"outcome": FAILED}
+                comparison = Comparison(
+                    network=name,
+                    network_hash=network_hash(network),
+                    num_nodes=network.num_vertices(),
+                    num_edges=network.num_edges(),
+                    variant=variant.key,
+                    stop_condition=stop_condition,
+                    commit=commit,
+                    **result,
+                )
+                writer.writerow(asdict(comparison))
+                file.flush()
+                outcomes[comparison.outcome] += 1
+                logger.info(f"{name}, {variant.key}: {comparison.outcome}")
 
     return outcomes
 
 
-if __name__ == "__main__":
-    logging.basicConfig(format="%(asctime)s :: %(levelname)-8s :: %(message)s", level=logging.INFO)
+def _all_networks(num_random: int, paths: Iterable[Path], max_nodes: Optional[int]) -> Iterator[Tuple[str, Graph]]:
+    yield from random_networks(num_random)
+    # From the smallest file
+    for path in sorted(paths, key=lambda path: path.stat().st_size):
+        network = load_network(path, logger=logger)
+        if max_nodes is None or network.num_vertices() <= max_nodes:
+            yield network_name(path), network
 
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-H", "--heuristics", nargs="+", default=[],
+
+def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:
+    parser = make_parser(__doc__, prog)
+    parser.add_argument("-m", "--methods", nargs="+", metavar="METHOD",
+                        default=[key for key, method in dismantling_methods.items() if find_original(method)],
                         help="Methods to compare, e.g. CollectiveInfluence:l=2. By default, all those with the "
                              "original code")
-    parser.add_argument("-l", "--location", type=Path, nargs="+", default=[], help="Directories of the networks")
-    parser.add_argument("-r", "--random", type=int, default=0, help="Number of random networks")
-    parser.add_argument("-t", "--threshold", type=float, default=0.1,
-                        help="Target size of the LCC, as a fraction of the network")
-    parser.add_argument("-mnv", "--max_num_vertices", type=int, help="Skip the networks with more nodes")
-    parser.add_argument("-T", "--timeout", type=float,
-                        help="Time limit for each run of the original code, in seconds")
-    parser.add_argument("-o", "--output", type=Path, required=True, help="CSV file to create")
+    add_network_arguments(parser, required=False)
+    add_max_nodes_argument(parser)
+    parser.add_argument("--random", type=int, default=0, metavar="N", help="Number of random networks")
+    add_threshold_argument(parser)
+    parser.add_argument("--timeout", type=positive_float, metavar="SECONDS",
+                        help="Time limit for each run of the original code")
+    parser.add_argument("-o", "--output", type=Path, required=True, metavar="FILE", help="CSV file to create")
+    args = parser.parse_args(argv)
+    setup_logging()
 
-    args = parser.parse_args()
-    if args.output.exists():
-        parser.error(f"{args.output} already exists.")
-
+    paths = selected_networks(parser, args)
+    if not paths and not args.random:
+        parser.error("There are no networks: use --location, --random, or both")
     try:
-        outcomes = main(args, logger=logging.getLogger(__name__))
-    except ValueError as e:
+        outcomes = compare_grid(
+            parse_variants(args.methods), _all_networks(args.random, paths, args.max_nodes), args.threshold,
+            args.output, args.timeout,
+        )
+    except (FileExistsError, ValueError) as e:
         parser.error(str(e))
-    logging.info(f"Comparisons: {', '.join(f'{number} {outcome}' for outcome, number in outcomes.items())}")
+
+    logger.info(f"Comparisons: {', '.join(f'{number} {outcome}' for outcome, number in outcomes.items())}")
     if outcomes[DIFFERENT] or outcomes[FAILED]:
         raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

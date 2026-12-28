@@ -27,6 +27,9 @@ dependencies = [
     "tqdm",
 ]
 
+[project.scripts]
+ndbench = "network_dismantling.cli:main"
+
 [project.urls]
 Repository = "https://github.com/NetworkDismantling/review"
 Paper = "https://doi.org/10.1038/s42254-023-00676-y"

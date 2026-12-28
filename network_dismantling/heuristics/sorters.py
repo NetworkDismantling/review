@@ -32,8 +32,8 @@ def get_betweenness_centrality(network):
     return betweenness_out.get_array()
 
 
-def get_random(network):
-    return np.random.rand(network.num_vertices())
+def get_random(network, seed):
+    return np.random.default_rng(seed).random(network.num_vertices())
 
 
 __all__ = [

@@ -80,7 +80,7 @@ def read_run_frame(
     for path in paths:
         if not Path(path).is_dir():
             raise FileNotFoundError(f"{path} is not a directory of results. Files of the previous versions can be "
-                                    f"imported with network_dismantling/utils/import_results.py")
+                                    f"imported with 'ndbench import'")
         frame = RunStore(path).read(columns=columns)
         if frame.empty:
             raise FileNotFoundError(f"No results found in {path}")

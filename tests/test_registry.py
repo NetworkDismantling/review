@@ -8,15 +8,10 @@ from graph_tool import Graph
 
 from network_dismantling import registry
 from network_dismantling._sorters import dismantling_method, reinsertion_method
+from network_dismantling.common.cli_arguments import parse_variants, with_available_packages
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler, threshold_dismantler
 from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
-from network_dismantling.dismantler import (
-    check_dependencies,
-    dismantle_network,
-    parse_variants,
-    validate_heuristic_imports,
-)
 from network_dismantling.registry import (
     DismantlingMethod,
     MethodVariant,
@@ -28,6 +23,7 @@ from network_dismantling.registry import (
     register_dismantling_method,
     select_variants,
 )
+from network_dismantling.runner import run_grid, with_dependencies
 
 
 @pytest.fixture(autouse=True)
@@ -292,8 +288,8 @@ class TestReinsertionThatIsPartOfTheMethod:
         path = tmp_path / "path.gt"
         Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
         store = RunStore(tmp_path / "runs")
-        variants = check_dependencies(parse_variants(["ranking:depth=1", "deep"]))
-        assert dismantle_network(path, variants, threshold=0.3, output_store=store) == []
+        variants = with_dependencies(parse_variants(["ranking:depth=1", "deep"]))
+        assert run_grid([path], variants, threshold=0.3, output_store=store) == []
 
         assert read_run_frame(store.path)["heuristic"].tolist() == [
             "ranking:depth=1+none", "ranking:depth=1", "raw", "deep",
@@ -310,11 +306,11 @@ class TestReinsertionThatIsPartOfTheMethod:
         Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
         store = RunStore(tmp_path / "runs")
         declare_ranking()
-        dismantle_network(path, select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
+        run_grid([path], select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
         declare_ranking(reinsertion=put_back_last.variant(count=1, order="original", target="threshold"))
 
-        variants = check_dependencies(parse_variants(["ranking:depth=1"]))
-        assert dismantle_network(path, variants, 0.3, store, completed_run_ids=set(store.read()["run_id"])) == []
+        variants = with_dependencies(parse_variants(["ranking:depth=1"]))
+        assert run_grid([path], variants, 0.3, store) == []
 
         assert read_run_frame(store.path)["heuristic"].tolist() == [
             "ranking:depth=1+none", "ranking:depth=1",
@@ -359,12 +355,12 @@ class TestDependencies:
         self.register("c", depends_on="b")
         self.register("d", depends_on="a")
 
-        assert keys(check_dependencies(parse_variants(["c", "d", "b"]))) == ["a", "b", "c", "d"]
+        assert keys(with_dependencies(parse_variants(["c", "d", "b"]))) == ["a", "b", "c", "d"]
 
     def test_a_reinsertion_needs_the_run_without_it(self, ranking, put_back_last):
         variants = parse_variants(["ranking:depth=2+put_back_last:count=1:order=degree"])
 
-        assert keys(check_dependencies(variants)) == [
+        assert keys(with_dependencies(variants)) == [
             "ranking:depth=2:weight=0.5",
             "ranking:depth=2:weight=0.5+put_back_last:count=1:order=degree:target=threshold",
         ]
@@ -374,19 +370,19 @@ class TestDependencies:
         self.register("b", depends_on="a")
 
         with pytest.raises(ValueError, match="Cyclic dependency: a -> b -> a"):
-            check_dependencies(parse_variants(["a"]))
+            with_dependencies(parse_variants(["a"]))
 
     def test_a_dependency_must_be_one_variant(self, ranking):
         self.register("a", depends_on="ranking")
 
         with pytest.raises(ValueError, match="2 variants: choose one"):
-            check_dependencies(parse_variants(["a"]))
+            with_dependencies(parse_variants(["a"]))
 
     def test_methods_that_need_a_missing_package_are_discarded(self):
         self.register("a", required_imports=["numpy"])
         self.register("b", required_imports=["numpy", "a_missing_package"])
 
-        assert keys(validate_heuristic_imports(parse_variants(["a", "b"]))) == ["a"]
+        assert keys(with_available_packages(parse_variants(["a", "b"]))) == ["a"]
 
 
 def test_every_variant_is_a_run(put_back_last, tmp_path):
@@ -396,8 +392,8 @@ def test_every_variant_is_a_run(put_back_last, tmp_path):
     Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
     store = RunStore(tmp_path / "runs")
 
-    variants = check_dependencies(parse_variants(["ranking", "deep_r"]))
-    assert dismantle_network(path, variants, threshold=0.3, output_store=store) == []
+    variants = with_dependencies(parse_variants(["ranking", "deep_r"]))
+    assert run_grid([path], variants, threshold=0.3, output_store=store) == []
 
     runs = store.read(columns=["run_id", "method", "parameters", "reinsertion", "source_run_id", "rem_num"])
     assert runs["method"].tolist() == ["ranking"] * 3
@@ -416,7 +412,7 @@ def test_results_of_unknown_methods_can_be_read(ranking, tmp_path):
     path = tmp_path / "path.gt"
     Graph([(i, i + 1) for i in range(9)], directed=False).save(str(path))
     store = RunStore(tmp_path / "runs")
-    dismantle_network(path, select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
+    run_grid([path], select_variants("ranking:depth=1"), threshold=0.3, output_store=store)
 
     with patch.dict(registry.dismantling_methods, clear=True):
         assert read_run_frame(store.path)["heuristic"].tolist() == ["ranking:depth=1:weight=0.5"]
@@ -455,7 +451,7 @@ class TestBestOfAGrid:
         assert (best.key, best.alias) == ("tuned", "Tuned")
         assert keys(parse_variants(["tuned"])) == ["tuned:model=late", "tuned:model=good"]
         assert keys(parse_variants(["tuned:model=early"])) == ["tuned:model=early"]
-        assert keys(check_dependencies(parse_variants(["tuned+put_back_last:count=1:order=degree"]))) == [
+        assert keys(with_dependencies(parse_variants(["tuned+put_back_last:count=1:order=degree"]))) == [
             f"tuned:model={model}{reinsertion}"
             for model in ("late", "good")
             for reinsertion in ("", "+put_back_last:count=1:order=degree:target=threshold")
@@ -550,7 +546,7 @@ class TestBestOfAGrid:
         Graph([(i, i + 1) for i in range(8)] + [(0, 2)], directed=False).save(str(other_path))
         store = RunStore(tmp_path / "runs")
         for network_path in (path, other_path):
-            assert dismantle_network(network_path, parse_variants(["Tuned"]), 0.3, store) == []
+            assert run_grid([network_path], parse_variants(["Tuned"]), 0.3, store) == []
 
         assert store.read()["method"].tolist() == ["tuned"] * 4
         candidates = read_run_frame(store.path, all_candidates=True)
@@ -572,7 +568,7 @@ class TestBestOfAGrid:
 
         # The target is ceil(9 * 0.4) = 4 nodes, and this model leaves 3
         variants = parse_variants(["tuned:model=good+nothing:order=original:target=threshold,reached"])
-        assert dismantle_network(path, check_dependencies(variants), 0.4, RunStore(tmp_path / "runs")) == []
+        assert run_grid([path], with_dependencies(variants), 0.4, RunStore(tmp_path / "runs")) == []
 
         assert targets == [4, 3]
 

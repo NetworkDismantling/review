@@ -11,13 +11,14 @@ but rather regression tests that validate each method's output properties.
 """
 
 import logging
+
 import numpy as np
 import pytest
 from graph_tool import Graph
 from graph_tool.collection import data as gt_collection
 from graph_tool.generation import complete_graph, random_graph
 
-from network_dismantling.common.removal import Removal
+from network_dismantling.registry import MethodVariant
 
 logger = logging.getLogger(__name__)
 
@@ -81,14 +82,11 @@ def _get_heuristic_methods():
     }
 
 
-def _run_method(method, network: Graph, stop_condition: int):
-    """Run a dismantling method and return the output dict."""
-    return method(
-        network.copy(),
-        stop_condition=stop_condition,
-        generator_args={"stop_condition": stop_condition},
-        logger=logger,
-    )
+def _run_method(method, network: Graph, stop_condition: int, **parameters):
+    """Run a dismantling method, with the default parameters if they are not given, and return the output dict."""
+    values = {name: parameter.values[0] for name, parameter in method.parameters.items()}
+
+    return MethodVariant(method, {**values, **parameters}).run(network.copy(), stop_condition, logger=logger)
 
 
 def _validate_output(output: dict, network_size: int, stop_condition: int, method_key: str):
@@ -220,20 +218,17 @@ class TestHeuristicsKarate:
             f"(degree {degrees[first_removed]}), but max degree nodes are {max_degree_nodes}"
         )
 
-    def test_random_varies_across_runs(self, karate_graph):
-        """Random heuristic should (with high probability) produce different orderings."""
+    def test_random_depends_only_on_the_seed(self, karate_graph):
         methods = _get_heuristic_methods()
         method = methods["random"]
         stop_condition = int(np.ceil(karate_graph.num_vertices() * 0.1))
 
-        runs = []
-        for _ in range(5):
-            output = _run_method(method, karate_graph, stop_condition)
-            runs.append(tuple(r.node_id for r in output["removals"]))
+        orders = [
+            [removal.node_id for removal in _run_method(method, karate_graph, stop_condition, seed=seed)["removals"]]
+            for seed in (0, 0, 1)
+        ]
 
-        # With 5 runs on 34 nodes, at least 2 should differ
-        unique_runs = set(runs)
-        assert len(unique_runs) >= 2, "Random heuristic produced identical results in 5 runs"
+        assert orders[0] == orders[1] != orders[2]
 
 
 # ---------------------------------------------------------------------------
@@ -307,8 +302,8 @@ class TestAUCOrdering:
         degree_output = _run_method(methods["degree"], karate_graph, stop_condition)
 
         random_aucs = []
-        for _ in range(10):
-            random_output = _run_method(methods["random"], karate_graph, stop_condition)
+        for seed in range(10):
+            random_output = _run_method(methods["random"], karate_graph, stop_condition, seed=seed)
             random_aucs.append(random_output["r_auc"])
 
         avg_random_auc = np.mean(random_aucs)
@@ -343,7 +338,6 @@ class TestMethodMetadata:
             assert isinstance(method.short_name, str), f"{key}: short_name is not a string"
 
     def test_only_the_dynamic_heuristics_are_not_static(self):
-        from network_dismantling import dismantling_methods
 
         methods = _get_heuristic_methods()
         karate = _prepare_graph(gt_collection["karate"], name="meta_karate")

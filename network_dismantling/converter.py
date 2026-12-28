@@ -16,39 +16,32 @@
 #   You should have received a copy of the GNU General Public License
 #   along with the code.  If not, see <http://www.gnu.org/licenses/>.
 
-import argparse
+"""Convert undirected and unweighted networks to another format.
+
+The converted files have the name of the original ones, with another extension. Files that already exist are
+not replaced.
+"""
 import logging
-from glob import glob
 from pathlib import Path
+from typing import Optional, Sequence
 
 import networkx as nx
 
-from network_dismantling.common.logging.tqdm_logging_handler import TqdmLoggingHandler
+from network_dismantling.common.cli_arguments import make_parser, setup_logging
 
+logger = logging.getLogger(__name__)
+
+# Names of the functions of NetworkX that read and write each format
 _format_mapping = {
-    # "ncol":       ("Read_Ncol", "write_ncol"),
-    # "lgl":        ("Read_Lgl", "write_lgl"),
-    # "graphdb":    ("Read_GraphDB", None),
-    # "graphmlz":     ("read_graphml", "write_graphmlz"),
     "graphml": ("read_graphml", "write_graphml"),
-    # "gml":        ("Read_GML", "write_gml"),
-    # "dot":          (None, "write_dot"),
-    # "graphviz":   (None, "write_dot"),
     "net": ("read_pajek", "write_pajek"),
     "pajek": ("read_pajek", "write_pajek"),
-    # "dimacs":     ("Read_DIMACS", "write_dimacs"),
     "adjacency": ("read_adjlist", "write_adjlist"),
     "adj": ("read_adjlist", "write_adjlist"),
     "edgelist": ("read_edgelist", "write_edgelist"),
     "edge": ("read_edgelist", "write_edgelist"),
     "edges": ("read_edgelist", "write_edgelist"),
     "el": ("read_edgelist", "write_edgelist"),
-    "pickle": ("read_gpickle", "write_gpickle"),
-    "picklez": ("read_gpickle", "write_gpickle"),
-    # "svg":        (None, "write_svg"),
-    # "gw":         (None, "write_leda"),
-    # "leda":       (None, "write_leda"),
-    # "lgr":        (None, "write_leda")
 }
 
 
@@ -74,7 +67,9 @@ def get_io_helpers(file=None, ext=None):
 
 def to_graphtool(g):
     from io import BytesIO
+
     from networkx import write_graphml
+
     from network_dismantling.common.loaders import load_graph
 
     with BytesIO() as io_buffer:
@@ -88,150 +83,86 @@ def to_graphtool(g):
     return gt
 
 
-def main(args):
-    if args.output is None:
-        if args.input.is_dir():
-            args.output = args.input / "converted"
-        elif args.input.is_file():
-            args.output = args.input.with_suffix(f".converted.{args.output_ext}")
-
-        args.output = args.input
-
-    if args.output.is_dir() and not args.output.exists():
-        args.output.mkdir(parents=True)
-
-    if not isinstance(args.input_ext, list):
-        args.input_ext = [args.input_ext]
-
-    if not args.output.exists():
-        args.output.mkdir(parents=True)
-
-    files = []
-    if args.input.is_file():
-        files.append(args.input)
-    else:
-        for ext in args.input_ext:
-            files.extend(glob(str(args.input / ("*." + ext))))
-
-    create_using = nx.Graph
-
-    for file in files:
-        logger.info("----------\nfile {}".format(file))
-
-        network = None
-
-        file = Path(file)
-
-        reader, _ = get_io_helpers(ext=file.suffix[1:])
-
-        # TODO IMPROVE ME
+def _read(path: Path) -> nx.Graph:
+    reader, _ = get_io_helpers(ext=path.suffix[1:])
+    # Not all the readers have the same arguments
+    for arguments in ({"create_using": nx.Graph, "data": (("weight", float),)}, {"create_using": nx.Graph}, {}):
         try:
-            try:
-                network = reader(str(file), create_using=create_using, data=(('weight', float),))
-            except TypeError as e:
-                # print(e)
-                try:
-                    network = reader(str(file), create_using=create_using)
-                except TypeError as e:
-
-                    try:
-                        network = reader(str(file))
-                    except TypeError as e:
-                        logger.exception(e)
-        except Exception as e:
-            logger.exception(e)
+            return reader(str(path), **arguments)
+        except TypeError:
             continue
-            # exit("Error reading file {}".format(e))
 
-        output_file = Path(args.output) / file.with_suffix("." + args.output_ext)
+    raise ValueError(f"{path} cannot be read")
 
-        if args.output_ext == "gt":
-            gt = to_graphtool(network)
 
-            assert gt.num_vertices() == network.number_of_nodes(), "Number of nodes does not match after graph-tool conversion"
-            assert gt.num_edges() == network.number_of_edges(), "Number of edges does not match after graph-tool conversion"
+def convert(path: Path, output: Path, extension: str) -> Path:
+    """Convert a network.
 
-            gt.save(str(output_file))
+    Args:
+        path: File to convert.
+        output: Directory of the new file.
+        extension: Extension of the new format, without the dot.
 
-        else:
-            try:
-                _, writer = get_io_helpers(ext=args.output_ext)
+    Returns:
+        The new file.
 
-                writer(network, str(output_file))  # , data=(args.no_weights is False))
-            except ValueError as e:
-                logger.exception(e)
-                continue
+    Raises:
+        FileExistsError: If the file is already there.
+        ValueError: If the content is not valid.
+    """
+    output_path = output / path.with_suffix(f".{extension}").name
+    if output_path.exists():
+        raise FileExistsError(f"{output_path} already exists")
+
+    network = _read(path)
+    if extension == "gt":
+        converted = to_graphtool(network)
+        if (converted.num_vertices(), converted.num_edges()) != (len(network), network.number_of_edges()):
+            raise ValueError(f"The number of nodes or edges of {path} changed after the conversion")
+        converted.save(str(output_path))
+    else:
+        _, writer = get_io_helpers(ext=extension)
+        writer(network, str(output_path))
+
+    return output_path
+
+
+def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:
+    formats = sorted(get_supported_exts())
+    parser = make_parser(__doc__, prog)
+    parser.add_argument("input", type=Path, nargs="+", help="Files to convert, or directories that contain them")
+    parser.add_argument("--from", dest="input_formats", nargs="+", default=formats, choices=formats, metavar="FORMAT",
+                        help=f"Extensions of the files to convert in the directories: {', '.join(formats)} "
+                             f"(default: all)")
+    parser.add_argument("--to", dest="output_format", default="gt", choices=["gt", *formats], metavar="FORMAT",
+                        help="Extension of the new format, gt or one of the above (default: %(default)s)")
+    parser.add_argument("-o", "--output", type=Path, metavar="DIR", help="By default, that of each original file")
+    args = parser.parse_args(argv)
+    setup_logging()
+
+    paths = []
+    for location in args.input:
+        if not location.exists():
+            parser.error(f"{location} does not exist")
+        paths += [location] if location.is_file() else sorted(
+            path for path in location.iterdir()
+            if path.suffix[1:] in args.input_formats and path.suffix[1:] != args.output_format
+        )
+    if not paths:
+        parser.error("There are no files to convert")
+    if args.output is not None:
+        args.output.mkdir(parents=True, exist_ok=True)
+
+    num_failures = 0
+    for path in paths:
+        try:
+            logger.info(f"Saved {convert(path, args.output or path.parent, args.output_format)}")
+        except Exception as e:
+            logger.error(f"{path} was not converted. {type(e).__name__}: {e}")
+            num_failures += 1
+    if num_failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    logger = logging.getLogger(__name__)
-    logger.setLevel(logging.INFO)
-    logger.addHandler(TqdmLoggingHandler())
-
-    parser = argparse.ArgumentParser(
-        prog="python network_dismantling/converter.py",
-        description="Converts undirected and unweighted networks between different formats",
-    )
-
-    parser.add_argument(
-        "-i",
-        "--input",
-        type=Path,
-        default=None,
-        help="Location of the input network (single file) or of the directory containing the networks to convert",
-    )
-
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        default=None,
-        required=False,
-        help="Location of the output directory. By default, it will be the same as the input directory",
-    )
-
-    # parser.add_argument(
-    #     "-nw",
-    #     "--no_weights",
-    #     default=False,
-    #     action='store_true',
-    #     help="Discard weights",
-    # )
-
-    parser.add_argument(
-        "-ei",
-        "--input_ext",
-        type=str,
-        nargs="*",
-        default=sorted(get_supported_exts()),
-        choices=sorted(get_supported_exts()),
-        required=False,
-        help="Input extension without dot. Required if input is a directory",
-    )
-
-    parser.add_argument(
-        "-eo",
-        "--output_ext",
-        type=str,
-        default=None,
-        choices=sorted(list(get_supported_exts()) + ["gt"]),
-        required=True,
-        help="Output file extension without dot",
-    )
-
-    args, cmdline_args = parser.parse_known_args()
-
-    for i, input_format in enumerate(args.input_ext):
-        if input_format.count(".") > 0:
-            args.input_ext[i] = input_format.replace(".", "")
-
-        if input_format not in get_supported_exts():
-            exit(f"Input format {input_format} not supported")
-
-    if args.output_ext.count(".") > 0:
-        args.output_ext = args.output_ext.replace(".", "")
-
-    # if args.output_ext not in get_supported_exts():
-    #     exit(f"Output format {args.output_ext} not supported")
-
-    main(args)
+    main()

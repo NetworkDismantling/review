@@ -185,37 +185,6 @@ def _remove_from_lcc(
     return remover.removals
 
 
-def enqueued(original_function=None,
-             *,
-             kwarg_name: str = "jobs_semaphore",
-             ):
-    """
-    https://stackoverflow.com/questions/3888158/making-decorators-with-optional-arguments
-    """
-
-    def _decorate(function):
-        @wraps(function)
-        def wrapped_function(*args, **kwargs):
-            # logger = kwargs.get("logger")
-            # process_queue: Queue = kwargs.pop("process_queue")
-            semaphore = kwargs.pop(kwarg_name)
-            with semaphore:
-                try:
-                    return function(*args, **kwargs)
-
-                except Exception as e:
-                    raise e
-                finally:
-                    pass
-
-        return wrapped_function
-
-    if original_function:
-        return _decorate(original_function)
-
-    return _decorate
-
-
 def dismantler_wrapper(
         original_function=None,
         predictor: Callable = get_predictions,

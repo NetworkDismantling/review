@@ -23,6 +23,7 @@ dependencies = [
     "pyarrow",
     "scipy",
     "seaborn",
+    "threadpoolctl",
     "tqdm",
 ]
 

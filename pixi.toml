@@ -49,6 +49,7 @@ pandas-stubs = ">=3.1.2.261202,<4"
 tqdm = ">=4.70.2,<5"
 parse = ">=1.22.4,<2"
 networkx = ">=3.5"
+threadpoolctl = ">=3.6"
 
 # Data formats
 pyarrow = ">=26.0.1,<27"

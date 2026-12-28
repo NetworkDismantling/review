@@ -1,14 +1,14 @@
-import multiprocessing
-from concurrent.futures import ProcessPoolExecutor
-from copy import deepcopy
-from functools import partial
+"""Entanglement of the nodes of a network: how much its spectral entropy changes if they are detached."""
+from concurrent.futures import ThreadPoolExecutor
 from logging import Logger, getLogger
+from typing import Tuple
 
 import numpy as np
-from graph_tool import Graph, VertexPropertyMap
+from graph_tool import Graph
 from graph_tool.spectral import laplacian
-from scipy.linalg import eigvalsh
-from scipy.sparse import csr_matrix
+from threadpoolctl import threadpool_limits
+
+from network_dismantling.multiscale_entanglement.eigenvalues import symmetric_eigenvalues
 
 # Beta values
 beta_small = 0.9
@@ -20,276 +20,76 @@ zero_threshold = 10 ** -12
 p_threshold = 10 ** -20
 
 
-def get_sorted_eigvals(G: Graph):
-    # Ls = np.sort(nx.laplacian_spectrum(G))
-    L: csr_matrix = laplacian(G)
-    L: np.matrix = L.toarray()
-    eigvals = eigvalsh(L)
-
-    Ls = np.sort(eigvals)
-
-    return Ls
-
-
-def get_first_non_zero_laplacian_eig(Ls: np.ndarray,
-                                     zero_threshold: float = zero_threshold,
-                                     ):
-    return Ls[np.where(Ls > zero_threshold)[0]][0]
-
-
-# def entropy_diff_time_small(G: Graph,
-#                             beta=0.9,
-#                             zero_threshold=zero_threshold,
-#                             ):
-#     Ls = get_sorted_eigvals(G)
-#     diff_time = get_first_non_zero_laplacian_eig(Ls,
-#                                                  zero_threshold=zero_threshold,
-#                                                  )
-#     # k_ = len(G.edges()) / len(G.nodes())
-#     # # max_S = np.log(len(G.nodes))/100
-#     # # N = np.log(len(G.nodes()))
-#     # # n_ = np.log(len(G.nodes))
-#     beta = -np.log(beta) / diff_time
-#     # # beta = -np.log(10/(len(G.edges())/len(G.nodes())))/diff_time
-#     # # beta = (diff_time + k_)/2
-#     # print('beta = ', beta)
-#     sp = np.exp(-beta * Ls)
-#     Z = np.sum(sp)
-#     p = np.exp(-beta * Ls) / Z
-#     p = p[p > 10 ** -20]
-#     S = np.sum(-p * np.log2(p))
-#     return S, beta
-#
-#
-# def entropy_diff_time_mid(G,
-#                           beta=0.33,
-#                           ):
-#     Ls = np.sort(nx.laplacian_spectrum(G))
-#     diff_time = Ls[np.where(Ls > 10 ** -12)[0]][0]
-#     # k_ = len(G.edges()) / len(G.nodes())
-#     # # max_S = np.log(len(G.nodes))/100
-#     # # N = np.log(len(G.nodes()))
-#     # # n_ = np.log(len(G.nodes))
-#     beta = -np.log(.33) / diff_time
-#     # beta = -np.log(10/(len(G.edges())/len(G.nodes())))/diff_time
-#     # beta = (diff_time + k_)/2
-#     print('beta = ', beta)
-#     sp = np.exp(-beta * Ls)
-#     Z = np.sum(sp)
-#     p = np.exp(-beta * Ls) / Z
-#     p = p[p > 10 ** -20]
-#     S = np.sum(-p * np.log2(p))
-#     return S, beta
-#
-#
-# def entropy_diff_time_large(G,
-#                             beta=0.01,
-#                             ):
-#     Ls = np.sort(nx.laplacian_spectrum(G))
-#     diff_time = Ls[np.where(Ls > 10 ** -12)[0]][0]
-#     k_ = len(G.edges()) / len(G.nodes())
-#     beta = -np.log(beta) / diff_time
-#     print('beta = ', beta)
-#     sp = np.exp(-beta * Ls)
-#     Z = np.sum(sp)
-#     p = np.exp(-beta * Ls) / Z
-#     p = p[p > 10 ** -20]
-#     S = np.sum(-p * np.log2(p))
-#     return S, beta
-
-
-def entropy_diff_time(G: Graph,
-                      beta: float,
-                      p_threshold: float = p_threshold,
-                      zero_threshold: float = zero_threshold,
-                      logger: Logger = getLogger("dummy"),
-                      **kwargs) -> tuple[float, float]:
-    Ls = get_sorted_eigvals(G)
-    diff_time = get_first_non_zero_laplacian_eig(Ls,
-                                                 zero_threshold=zero_threshold,
-                                                 )
-
-    beta = -np.log(beta) / diff_time
-
-    logger.debug(f"beta = {beta}")
-
-    S = get_entropy(Ls, beta, p_threshold=p_threshold)
-
-    return S, beta
-
-
-def get_entropy(Ls: np.ndarray,
-                beta: float,
-                p_threshold=p_threshold,
-                ) -> float:
-    sp = np.exp(-beta * Ls)
-
-    Z = np.sum(sp)
-    p = np.exp(-beta * Ls) / Z
+def get_entropy(eigenvalues: np.ndarray, beta: float) -> float:
+    """Return the spectral entropy, given the sorted eigenvalues of the Laplacian."""
+    p = np.exp(-beta * eigenvalues)
+    p = p / np.sum(p)
     p = p[p > p_threshold]
-    S = np.sum(-p * np.log2(p))
 
-    return S
-
-
-def entropy(G: Graph,
-            beta: float,
-            ):
-    Ls = get_sorted_eigvals(G)
-
-    return get_entropy(Ls, beta)
+    return np.sum(-p * np.log2(p))
 
 
-# def entanglement_small(G):
-#     S_1, beta = entropy_diff_time_small(G)
-#     ent = {}
-#     nodes = list(G.nodes())
-#     # for i in pbar(range(len(nodes))):
-#
-#     for i in range(len(nodes)):
-#         # for i in range(len(nodes)):
-#         G_i = G.copy()
-#         k = G_i.degree[nodes[i]]
-#         G_i.remove_node(nodes[i])
-#         S_2 = entropy(G_i, beta)
-#         G_star = nx.star_graph(k + 1)
-#         S_star = entropy(G_star, beta)
-#
-#         S_2 = S_2 + S_star
-#         ent[nodes[i]] = S_2 - S_1
-#     return ent
-#
-#
-# def entanglement_mid(G):
-#     # pbar = ProgressBar()
-#     S_1, beta = entropy_diff_time_mid(G)
-#     ent = {}
-#     nodes = list(G.nodes())
-#     for i in range(len(nodes)):
-#         # for i in range(len(nodes)):
-#         G_i = G.copy()
-#         k = G_i.degree[nodes[i]]
-#         G_i.remove_node(nodes[i])
-#         S_2 = entropy(G_i, beta)
-#         G_star = nx.star_graph(k + 1)
-#         S_star = entropy(G_star, beta)
-#
-#         S_2 = S_2 + S_star
-#         ent[nodes[i]] = S_2 - S_1
-#     return ent
-#
-#
-# def entanglement_large(G):
-#     S_1, beta = entropy_diff_time_large(G)
-#     ent = {}
-#     nodes = list(G.nodes())
-#     for i in range(len(nodes)):
-#         # for i in range(len(nodes)):
-#         G_i = G.copy()
-#         k = G_i.degree[nodes[i]]
-#         G_i.remove_node(nodes[i])
-#         S_2 = entropy(G_i, beta)
-#         G_star = nx.star_graph(k + 1)
-#         S_star = entropy(G_star, beta)
-#
-#         S_2 = S_2 + S_star
-#         ent[nodes[i]] = S_2 - S_1
-#     return ent
+def entropy_diff_time(eigenvalues: np.ndarray, beta: float) -> Tuple[float, float]:
+    """Return the entropy of the network and the time scale, from the smallest eigenvalue that is not 0."""
+    diff_time = eigenvalues[eigenvalues > zero_threshold][0]
+    scaled_beta = -np.log(beta) / diff_time
+
+    return get_entropy(eigenvalues, scaled_beta), scaled_beta
 
 
-def compute_entropy_value(
-        i: int,
-        G: Graph,
-        beta: float,
-        degree_property: VertexPropertyMap,
-):
-    k = degree_property[i]
+def star_laplacian(num_leaves: int) -> np.ndarray:
+    """Return the Laplacian matrix of a star. The first node is the center."""
+    matrix = np.eye(num_leaves + 1)
+    matrix[0, :] = matrix[:, 0] = -1
+    matrix[0, 0] = num_leaves
 
-    G_i: Graph = deepcopy(G)
-    G_i.set_fast_edge_removal(True)
-
-    G_i.remove_vertex(i,
-                      fast=True,
-                      )
-
-    S_2 = entropy(G_i, beta)
-
-    G_star = star_graph(k + 1)
-    S_star = entropy(G_star, beta)
-
-    S_2 = S_2 + S_star
-
-    return S_2
+    return matrix
 
 
-def star_graph(k: int) -> Graph:
-    G: Graph = Graph(directed=False)
+def remove_node(matrix: np.ndarray, node: int) -> np.ndarray:
+    """Return the Laplacian matrix of a network without a node. The last node takes its place."""
+    last = len(matrix) - 1
+    kept = np.arange(last)
+    if node < last:
+        kept[node] = last
 
-    # Add the central node
-    G.add_vertex(k + 1)
+    reduced = matrix[np.ix_(kept, kept)]
+    # The off-diagonal elements are the number of edges, with a minus sign
+    reduced[np.diag_indices(last)] += matrix[kept, node]
 
-    # Add the star edges
-    for i in range(1, k + 1):
-        G.add_edge(0, i)
-
-    return G
+    return reduced
 
 
 def entanglement(G: Graph,
                  beta: float,
-                 pool_size: int = None,
-                 mp_manager: multiprocessing.Manager = multiprocessing.get_context("spawn"),
-                 executor: ProcessPoolExecutor = None,
-                 chunksize: int = 16,
+                 num_threads: int = 1,
                  logger: Logger = getLogger("dummy"),
-                 **kwargs
-                 ) -> VertexPropertyMap:
-    logger.debug("Kwargs: %s", kwargs)
-    S_1, beta = entropy_diff_time(G=G,
-                                  beta=beta,
-                                  logger=logger,
-                                  )
-    degree_property = G.degree_property_map("out")
+                 ) -> np.ndarray:
+    """Return the entanglement of each node.
 
-    partial_compute_entropy_value = partial(compute_entropy_value,
-                                            G=G,
-                                            beta=beta,
-                                            degree_property=degree_property,
-                                            # **kwargs,
-                                            )
+    Args:
+        G: The network.
+        beta: Fraction that sets the time scale.
+        num_threads: How many nodes are processed together. The result does not depend on it.
+        logger: Logger instance.
+    """
+    matrix = laplacian(G).toarray()
+    degrees = G.get_out_degrees(G.get_vertices())
 
-    entropy_values = list(  # tqdm(
-        executor.map(partial_compute_entropy_value,
-                     list(G.iter_vertices()),
-                     chunksize=chunksize,
-                     ),
-        # desc="Computing entanglement",
-        # total=G.num_vertices(),
-        # )
-    )
+    # With more threads for each matrix, the rounding would depend on their number. The limit must be set by
+    # each thread, because OpenMP has a limit for each of them
+    with ThreadPoolExecutor(num_threads, initializer=threadpool_limits, initargs=(1,)) as executor:
+        entropy, scaled_beta = executor.submit(
+            lambda: entropy_diff_time(symmetric_eigenvalues(matrix), beta)
+        ).result()
+        logger.debug(f"beta = {scaled_beta}")
 
-    entropy_values = np.array(entropy_values)
-    entropy_values -= S_1
+        def entropy_of(laplacian_matrix: np.ndarray) -> float:
+            return get_entropy(symmetric_eigenvalues(laplacian_matrix), scaled_beta)
 
-    entropy_property = G.new_vertex_property("double",
-                                             vals=entropy_values,
-                                             )
-    return entropy_property.get_array()
+        # The removed node and its edges are a star
+        distinct_degrees, star_of = np.unique(degrees, return_inverse=True)
+        star_entropies = list(executor.map(lambda degree: entropy_of(star_laplacian(degree + 1)), distinct_degrees))
+        network_entropies = list(executor.map(lambda node: entropy_of(remove_node(matrix, node)), range(len(matrix))))
 
-
-def entanglement_small(G: Graph,
-                       beta: float = beta_small,
-                       ):
-    return entanglement(G, beta)
-
-
-def entanglement_mid(G: Graph,
-                     beta: float = beta_mid,
-                     ):
-    return entanglement(G, beta)
-
-
-def entanglement_large(G: Graph,
-                       beta: float = beta_large,
-                       ):
-    return entanglement(G, beta)
+    return np.array(network_entropies) + np.array(star_entropies)[star_of] - entropy

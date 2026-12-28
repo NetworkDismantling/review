@@ -61,7 +61,6 @@ def VertexEnt(G: Graph, belta=None,
     # If nodelist is None, then the ordering is produced by G.nodes().
     from graph_tool.spectral import adjacency
     from graph_tool.structure import label_components
-    from tqdm.auto import tqdm
 
     assert not G.is_directed()
     A = adjacency(G).todense()
@@ -109,10 +108,7 @@ def VertexEnt(G: Graph, belta=None,
 
     lambda_ral = np.zeros((N, N))
     if perturb_strategy == 'default':
-        for v_id in tqdm(range(0, N),
-                         desc="Computing eigenValues",
-                         unit="node",
-                         ):
+        for v_id in range(0, N):
             # dA=np.zeros((N,N))
             # neibour = list(G.neighbors(v_id))
             neibour = G.get_out_neighbors(v_id).tolist()
@@ -137,12 +133,7 @@ def VertexEnt(G: Graph, belta=None,
                         lambda_ral[v_id, j] = eigValue[j] + t__[0, 0]
 
     elif perturb_strategy == 'remove':
-        for v_id in tqdm(range(0, N),
-                         desc="Computing eigenValues for removed networks",
-                         unit="node",
-                         position=0,
-                         leave=True,
-                         ):
+        for v_id in range(0, N):
             # neibour = list(G.neighbors(v_id))
             neibour = G.get_out_neighbors([v_id]).tolist()
 
@@ -156,10 +147,7 @@ def VertexEnt(G: Graph, belta=None,
                 lambda_ral[v_id, j] = eigValue[j] + (eigVector[neibour, j].T @ dL @ eigVector[neibour, j])[0, 0]
 
     E = np.zeros((len(belta), N))
-    for x in tqdm(range(0, N),
-                  desc="Searching minium entanglement",
-                  unit="node",
-                  ):
+    for x in range(0, N):
         xl_ = lambda_ral[x, :]
         for i in range(0, len(belta)):
             b = belta[i]

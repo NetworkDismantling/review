@@ -1,3 +1,4 @@
+import logging
 import sys
 
 from graph_tool import Graph
@@ -51,5 +52,9 @@ def _scale_variants(scale: str, symbol: str, beta: float, plot_color: str) -> li
     citation="Ghavasieh, A., Stella, M., Biamonte, J. et al. Unraveling the effects of multiscale network entanglement on empirical systems. Commun Phys 4, 129 (2021). https://doi.org/10.1038/s42005-021-00633-0",
 )
 @dismantler_wrapper
-def network_entanglement(network: Graph, beta: float, **kwargs):
-    return entanglement(G=network, beta=beta, **kwargs)
+def network_entanglement(network: Graph,
+                         beta: float,
+                         num_threads: int = 1,
+                         logger: logging.Logger = logging.getLogger("dummy"),
+                         **kwargs):
+    return entanglement(network, beta, num_threads=num_threads, logger=logger)

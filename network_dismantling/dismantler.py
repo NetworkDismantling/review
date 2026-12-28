@@ -50,7 +50,7 @@ from network_dismantling.common.cli_arguments import (
 )
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.registry import MethodVariant
-from network_dismantling.runner import read_network_file, run_grid, with_dependencies
+from network_dismantling.runner import accepts, read_network_file, run_grid, with_dependencies
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,8 @@ def print_runs(
         if max_nodes is not None and network.num_nodes > max_nodes:
             continue
         for variant in variants:
+            if not accepts(variant, network):
+                continue
             state = "stored" if network.run_id(variant, threshold) in stored_ids else "to run"
             print(f"{state}\t{network.name}\t{variant.short_key}")
 

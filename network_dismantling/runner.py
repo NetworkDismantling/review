@@ -306,6 +306,11 @@ class _Run:
         return f"{self.variant.short_key} on {self.network.name}"
 
 
+def accepts(variant: MethodVariant, network: NetworkFile) -> bool:
+    """Return whether the network is small enough for the method."""
+    return variant.method.max_nodes is None or network.num_nodes <= variant.method.max_nodes
+
+
 def read_source_runs(run_ids: Iterable[str], stores: Sequence[RunStore]) -> Dict[str, SourceRun]:
     """Return the runs with these IDs that are in the stores."""
     missing = set(run_ids)
@@ -407,6 +412,11 @@ class _Grid:
 
         runs = []
         for variant in self._variants:
+            if not accepts(variant, network):
+                _logger.warning(f"Skipping {variant.short_key} on {network.name}: it has {network.num_nodes} nodes, "
+                                f"and the method accepts {variant.method.max_nodes}")
+                self._progress.update()
+                continue
             run = _Run(network, variant, network.run_id(variant, self._threshold))
             if run.run_id in self._known_ids:
                 _logger.info(f"{run} is already done. Skipping")
@@ -497,7 +507,7 @@ def run_grid(
     """Run every variant on every network and store each result as soon as it is available.
 
     Runs already stored are skipped. They are identified by the content of the network and not by its name,
-    hence the networks are always loaded.
+    hence the networks are always loaded. The methods with a ``max_nodes`` are not run on the larger networks.
 
     Args:
         network_paths: Files of the networks.

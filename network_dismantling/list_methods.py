@@ -63,6 +63,8 @@ def _summary(method: DismantlingMethod | ReinsertionMethod) -> List[str]:
             lines.append(f"{_INDENT}followed by {method.reinsertion.key}, unless '+none' is added")
         if method.variants:
             lines.append(f"{_INDENT}names: {', '.join(variant.alias for variant in method.variants)}")
+        if method.max_nodes is not None:
+            lines.append(f"{_INDENT}only for networks with up to {method.max_nodes} nodes")
         if missing := missing_packages(method):
             lines.append(f"{_INDENT}cannot be run: these packages are not installed: {', '.join(missing)}")
 

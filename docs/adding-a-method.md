@@ -97,6 +97,8 @@ with a color for each palette.
 **Packages.** If the method needs a package that is not always installed, use `required_imports=["torch"]`: without it, the method is
 listed as not available.
 
+**Size.** `max_nodes=256` says which networks are too large for the method. It is not run on them.
+
 The class `DismantlingMethod`, in [registry.py](../network_dismantling/registry.py), describes all the arguments.
 
 ## A reinsertion method

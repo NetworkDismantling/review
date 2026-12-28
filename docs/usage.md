@@ -101,6 +101,18 @@ They have the same parameters:
 A reinsertion starts from the run of the method alone, that is never repeated: `GNDR` uses the stored run of `GND`, or makes and
 stores it first. CoreHD, Collective Influence and `MSR` do their own reinsertion inside the algorithm, as their authors do.
 
+### Optimal dismantling
+
+`exact_search` finds the fewest nodes that reach the target, to know how far the other methods are from the optimum. It gives the
+same number as the brute force, but it only tries the combinations that may work.
+
+The time grows exponentially with the number of removals, and dense networks are harder. With a threshold of 0.1, a network of 64
+nodes that needs 16 removals takes a few seconds. After `max_steps` steps the search is given up, and the error says how many removals
+are needed at least: that is proven too. Networks with more than 256 nodes are skipped.
+
+Only the number of removals is optimal (`rem_num`). There may be many solutions with as many nodes and only one is returned, so the
+area under the curve (`r_auc`) of another method can be lower.
+
 ### GDM and CoreGDM
 
 They run all the trained models that are available, and store each result. Their result in plots and tables is the best model for

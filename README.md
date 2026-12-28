@@ -68,6 +68,7 @@ pixi run -e gdl ndbench run -m GDM -l dataset/test_review -F corruption -t 0.1
 | Degree, betweenness, eigenvector centrality, PageRank | `degree`, `betweenness_centrality`, `eigenvector_centrality`, `pagerank` |
 | The same, computed again after each removal | `degree_dynamic`, `betweenness_centrality_dynamic`, ... |
 | Random order | `random` |
+| [Optimal dismantling](docs/usage.md#optimal-dismantling), only for small networks | `exact_search` |
 
 Any of them can be followed by a [reinsertion](docs/usage.md#reinsertion), that puts back the nodes that did not have to be
 removed.

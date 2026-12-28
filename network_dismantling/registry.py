@@ -434,6 +434,8 @@ class DismantlingMethod(_Method):
     combinations: Sequence[Mapping[str, ParameterValue]] | None = None
     # Whether the nodes outside the LCC are skipped. It also applies after a reinsertion
     lcc_only: bool = False
+    # Size of the largest network that it accepts. It is not run on the others
+    max_nodes: int | None = None
 
     # Suggested color, if the method is not in `plot_theme.py`
     plot_color: str | None = None

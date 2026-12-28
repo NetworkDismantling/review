@@ -151,6 +151,7 @@ THEME: Mapping[str, Tuple[str, str]] = {
     "eigenvector_centrality": ("olive", "dotted"),
     "eigenvector_centrality_dynamic": ("olive", "dashed"),
     "random": ("gray", "dotted"),
+    "exact_search": ("black", "solid"),
 }
 
 NO_REINSERTION_MARKER = "s"

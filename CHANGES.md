@@ -78,6 +78,12 @@ Some results of this version are different, for the reasons given below for each
 - They are compiled. Only the component of the removed node is scored again, starting from the previous scores.
 - Nodes whose scores only differ by the rounding error are tied, and the first is removed. The result does not depend on the number of threads.
 
+## Optimal Dismantling
+
+- `exact_search` finds the fewest nodes that dismantle a small network, to compare the other methods with the optimum. See the
+  [usage](docs/usage.md#optimal-dismantling).
+- A method can say the size of the largest network that it accepts (`max_nodes`): it is skipped on the others.
+
 ## Collective Influence
 
 - Collective Influence (CI) is a compiled module, and no longer a separate program that is built at every run. The removals are the same as those of the original C code, ties included.

@@ -14,7 +14,6 @@ from network_dismantling.greedy_reinsertion import ReinsertionCriterion, greedy_
 @dismantling_method(
     name="CoreHD",
     short_name="CoreHD",
-    plot_color="#3080bd",
     source="https://doi.org/10.1038/srep37954",
     includes_reinsertion=True,
 )

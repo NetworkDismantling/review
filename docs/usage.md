@@ -131,6 +131,8 @@ ndbench table -q 'network in @review_networks' -o out/tables
 ndbench table --metric rem_num --pivot
 # One figure for each network, with the best 5 methods
 ndbench plot -o out/plots --show-first 5
+# With colors that are easier to tell apart with a color vision deficiency
+ndbench plot -o out/plots --palette colorblind
 ```
 
 - `-r`, `--results`: the directories of the results. The default is _results/runs_.
@@ -145,6 +147,12 @@ Runs with different thresholds cannot be compared: if there are more, choose one
 The table is written to the standard output, and with `-o` also to CSV and LaTeX files. With `--layout synthetic` or `--layout lfr`
 it has a row for each model of synthetic networks instead of one for each network. `--drop-incomplete networks` leaves out the
 networks where some method has no result, that would make the averages not comparable.
+
+A method is drawn in the same way in all the figures. Similar methods share the color and have different lines. Heuristics have
+muted colors: dotted lines if the scores are computed once, dashed if they are computed again after each removal. Markers are
+circles if there is a reinsertion, squares otherwise. `--palette` only changes the colors: `default`, `colorblind`, `tableau` (the
+colors of Matplotlib) or `dark` (for slides with a dark background). There are more methods than colors that can be told apart, so
+look at the line and at the marker too. Styles and palettes are in [plot_theme.py](../network_dismantling/plot_theme.py).
 
 ## Results
 

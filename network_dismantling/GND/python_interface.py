@@ -16,7 +16,6 @@ AUTHORS_SEED = 5489
 @dismantling_method(
     name="Generalized Network Dismantling",
     short_name="GND",
-    plot_color="#ffbb78",
     source="https://github.com/renxiaolong/Generalized-Network-Dismantling",
     parameters={"seed": Parameter([AUTHORS_SEED], minimum=0, maximum=2 ** 32 - 1)},
     variants=[
@@ -25,7 +24,6 @@ AUTHORS_SEED = 5489
             parameters={"seed": AUTHORS_SEED},
             # The authors remove the nodes left after the reinsertion by descending degree
             reinsertion=smallest_component.variant(ties="index", order="degree", target="threshold"),
-            plot_color="#ff7f0e",
         ),
     ],
 )

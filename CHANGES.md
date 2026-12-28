@@ -24,6 +24,8 @@ Some results of this version are different, for the reasons given below for each
   before also with Vertex Entanglement, some of the nodes removed could depend on the number of processors.
 - Compressed networks (e.g. `.gt.xz`) are read directly.
 - The `random` heuristic has a seed, 0 by default. Before, every run was different.
+- In the figures of `ndbench plot`, each method always has the same color, line and marker. Before, those without a color of their own
+  changed with the other methods in the figure. `--palette` chooses the colors, also for color vision deficiencies and dark slides.
 - Messages are written to the standard error, so that the output of a command can be saved.
 
 ## Pixi Environment Overhaul

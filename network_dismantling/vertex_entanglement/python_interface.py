@@ -18,7 +18,6 @@ from network_dismantling.vertex_entanglement.entanglement import vertex_entangle
             reinsertion=smallest_component.variant(ties="index", order="degree", target="threshold"),
         ),
     ],
-    plot_color="#34eb46",
     source="https://github.com/Yiminghh/VertexEntanglement",
     citation="Huang, Y., Wang, H., Ren, XL. et al. Identifying key players in complex networks via network entanglement. Commun Phys 7, 19 (2024). https://doi.org/10.1038/s42005-023-01483-8",
 )

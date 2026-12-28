@@ -3,17 +3,20 @@ import json
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 from graph_tool import Graph, load_graph
 from graph_tool.generation import circular_graph
+from matplotlib.axes import Axes
 
 from network_dismantling.cli import COMMANDS, main
 from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.plot import best_runs, select_runs
+from network_dismantling.plot_theme import PALETTES
 from network_dismantling.table_output import make_table
 
 
@@ -208,6 +211,13 @@ class TestPlot:
         main(["plot", "--results", str(results), "--output", str(tmp_path / "figures")])
 
         assert {path.name for path in (tmp_path / "figures").iterdir()} == {"star.pdf", "path.pdf"}
+
+    def test_the_palette_can_be_chosen(self, networks, results, tmp_path):
+        run(networks, results, "-m", "degree")
+        with patch.object(Axes, "plot", autospec=True, side_effect=Axes.plot) as plot:
+            main(["plot", "--results", str(results), "--output", str(tmp_path), "--palette", "dark"])
+
+        assert {call.kwargs["color"] for call in plot.call_args_list} == {PALETTES["dark"].colors["black"]}
 
     def test_queries(self, networks, results, capsys):
         run(networks, results, "-m", "degree", "random")

@@ -90,6 +90,10 @@ from network_dismantling.registry import Variant
 variants=[Variant("UD2", parameters={"exponent": 2.0}, short_name="UD (2)")]
 ```
 
+**Color.** In the figures, a new method gets a color and a line that depend on its name, and never change. `plot_color="#7a5195"`
+chooses the color. The methods of this repository have theirs in [plot_theme.py](../network_dismantling/plot_theme.py) instead,
+with a color for each palette.
+
 **Packages.** If the method needs a package that is not always installed, use `required_imports=["torch"]`: without it, the method is
 listed as not available.
 

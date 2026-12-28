@@ -15,7 +15,6 @@ from network_dismantling.registry import Parameter
 @dismantling_method(
     name="Ensemble Generalized Network Dismantling",
     short_name="EGND",
-    plot_color="#ffbb78",
     source="https://github.com/renxiaolong/2019-Ensemble-approach-for-generalized-network-dismantling",
     parameters={"runs": Parameter([1000], minimum=1)},
 )

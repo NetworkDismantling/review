@@ -66,7 +66,6 @@ def min_sum(network: Graph, max_component_size: int, seed: int) -> np.ndarray:
 @dismantling_method(
     name="Min-Sum",
     short_name="MS",
-    plot_color="#98df8a",
     source=SOURCE,
     parameters=PARAMETERS,
 )
@@ -95,7 +94,6 @@ def MS(network: Graph, stop_condition: int, seed: int, **kwargs) -> np.ndarray:
 @dismantling_method(
     name="Min-Sum + Reinsertion",
     short_name="MS +R",
-    plot_color="#2ca02c",
     source=SOURCE,
     parameters=PARAMETERS,
     includes_reinsertion=True,

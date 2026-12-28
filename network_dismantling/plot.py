@@ -38,6 +38,7 @@ from network_dismantling.common.cli_arguments import (
     setup_logging,
 )
 from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
+from network_dismantling.plot_theme import DEFAULT_PALETTE, PALETTES, plot_style
 from network_dismantling.registry import MethodVariant, find_variant
 
 logger = logging.getLogger(__name__)
@@ -216,7 +217,8 @@ def get_short_name(heuristic: str) -> str:
     return heuristic if variant is None else variant.short_name
 
 
-def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str) -> None:
+def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str,
+                  palette: str = DEFAULT_PALETTE) -> None:
     """Save a figure for each network.
 
     Args:
@@ -224,8 +226,14 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str)
         output: Directory of the figures.
         show_first: How many methods to plot, from the best.
         context: Size of the elements, see :func:`seaborn.set_theme`.
+        palette: Colors of the methods and of the background, see :mod:`~network_dismantling.plot_theme`.
     """
-    sns.set_theme(context=context, style="ticks", palette="deep", font="sans-serif", color_codes=True)
+    background, text = PALETTES[palette].background, PALETTES[palette].text
+    sns.set_theme(context=context, style="ticks", font="sans-serif", rc={
+        "figure.facecolor": background,
+        "axes.facecolor": background,
+        **dict.fromkeys(["text.color", "axes.labelcolor", "axes.edgecolor", "xtick.color", "ytick.color"], text),
+    })
     output.mkdir(parents=True, exist_ok=True)
 
     for network_name, group_df in df.groupby("network"):
@@ -256,18 +264,23 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str)
             num_removals = len(removals)
             max_num_removals = max(max_num_removals, num_removals)
 
-            color = variant.plot_color if variant is not None else None
-            marker = "o" if variant is not None and variant.includes_reinsertion else "s"
+            if variant is None:
+                style = plot_style(function_name, palette=palette)
+            else:
+                style = plot_style(variant.key, variant.includes_reinsertion, variant.plot_color, palette)
 
             # TODO Improve this
             x = list(map(itemgetter("removal_num"), removals))
             y = list(map(itemgetter("lcc_size"), removals))
 
             plt.plot(x, y,
-                     f'-{marker}',
+                     linestyle=style.line,
+                     marker=style.marker,
+                     # One for each removal would cover the line
+                     markevery=0.08,
                      markersize=4,
                      linewidth=2,
-                     color=color,
+                     color=style.color,
                      label=str(heuristic_name)
                      )
 
@@ -290,6 +303,8 @@ def plot_networks(df: pd.DataFrame, output: Path, show_first: int, context: str)
                    loc="center left",
                    borderaxespad=0.,
                    frameon=False,
+                   # Long enough to recognize the type of line
+                   handlelength=4,
                    )
 
         plt.xlim(right=max_num_removals * 1.05)
@@ -305,6 +320,8 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
                         help="Plot only the best N methods for each network (default: %(default)s)")
     parser.add_argument("--context", default="paper", choices=["paper", "talk", "poster"],
                         help="Size of the text and of the lines (default: %(default)s)")
+    parser.add_argument("--palette", default=DEFAULT_PALETTE, choices=list(PALETTES),
+                        help="Colors of the figures (default: %(default)s)")
     add_verbosity_argument(parser)
     args = parser.parse_args(argv)
     setup_logging(args.verbosity)
@@ -315,7 +332,8 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
         df = select_runs(read_run_frame(args.results, include_removals=True), args.query)
     except (FileNotFoundError, ValueError) as e:
         parser.error(str(e))
-    plot_networks(best_runs(df, args.metric, args.descending), args.output, args.show_first, args.context)
+    plot_networks(best_runs(df, args.metric, args.descending), args.output, args.show_first, args.context,
+                  args.palette)
 
 
 if __name__ == "__main__":

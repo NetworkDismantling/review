@@ -23,9 +23,8 @@ from network_dismantling.registry import Parameter, Variant
             parameters={"l": l},
             name=rf"Collective Influence $\ell-{l}$",
             short_name=rf"CI $\ell-{l}$",
-            plot_color=plot_color,
         )
-        for l, plot_color in [(1, "#eb6434"), (2, "#d62728"), (3, "#eb3434")]
+        for l in (1, 2, 3)
     ],
 )
 @dismantler_wrapper

@@ -379,7 +379,7 @@ class Variant:
             that is part of the method, if any.
         name: Human-readable name.
         short_name: Name for the plots and the tables.
-        plot_color: By default, the one of the method.
+        plot_color: Suggested color, by default that of the method. See :mod:`~network_dismantling.plot_theme`.
     """
 
     alias: str
@@ -435,8 +435,8 @@ class DismantlingMethod(_Method):
     # Whether the nodes outside the LCC are skipped. It also applies after a reinsertion
     lcc_only: bool = False
 
+    # Suggested color, if the method is not in `plot_theme.py`
     plot_color: str | None = None
-    plot_marker: str | None = None
 
     reinsertion: Optional[ReinsertionVariant]
     variants: List["MethodVariant"]

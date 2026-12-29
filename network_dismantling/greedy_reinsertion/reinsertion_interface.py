@@ -1,6 +1,6 @@
 """Greedy reinsertion: put back the removed nodes one at a time, the best one first.
 
-The methods only differ in how they choose the node. R1, R2 and R3 are common short names for them.
+The methods only differ in how they choose the node.
 """
 import logging
 
@@ -34,7 +34,7 @@ def _greedy_reinsertion(
 
 @reinsertion_method(
     name="Smallest Component Reinsertion",
-    short_name="R1",
+    short_name="smallest component",
     description="Put back the node that ends up in the smallest component.",
     source="https://doi.org/10.1073/pnas.1605083113",
     citation="Braunstein, A., Dall’Asta, L., Semerjian, G., Zdeborová, L.: Network dismantling. Proceedings of the "
@@ -48,7 +48,7 @@ def smallest_component(network: Graph, removed: np.ndarray, stop_condition: int,
 
 @reinsertion_method(
     name="Fewest Components Reinsertion",
-    short_name="R2",
+    short_name="fewest components",
     description="Put back the node that joins the fewest components.",
     source="https://doi.org/10.1038/srep30062",
     citation="Morone, F., Min, B., Bo, L., Mari, R., Makse, H.A.: Collective Influence Algorithm to find influencers "
@@ -63,7 +63,7 @@ def fewest_components(network: Graph, removed: np.ndarray, stop_condition: int, 
 
 @reinsertion_method(
     name="Smallest LCC Reinsertion",
-    short_name="R3",
+    short_name="smallest LCC",
     description="Put back the node that gives the smallest LCC.",
     source="https://doi.org/10.1103/PhysRevE.94.012305",
     citation="Mugisha, S., Zhou, H.-J.: Identifying optimal targets of network attack by belief propagation. "

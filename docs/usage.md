@@ -83,11 +83,11 @@ only if another one was chosen.
 A dismantling usually removes some nodes that turn out not to be necessary. A reinsertion puts them back one at a time, while the
 components remain smaller than the target. The methods differ in the node that they choose:
 
-| Name | Short name | Puts back first the node that | Proposed by |
-|---|---|---|---|
-| `smallest_component` | R1 | ends up in the smallest component | [Braunstein et al. (2016)](https://doi.org/10.1073/pnas.1605083113) |
-| `fewest_components` | R2 | joins the fewest components | [Morone et al. (2016)](https://doi.org/10.1038/srep30062) |
-| `smallest_lcc` | R3 | gives the smallest LCC | [Mugisha and Zhou (2016)](https://doi.org/10.1103/PhysRevE.94.012305) |
+| Name | Puts back first the node that | Proposed by |
+|---|---|---|
+| `smallest_component` | ends up in the smallest component | [Braunstein et al. (2016)](https://doi.org/10.1073/pnas.1605083113) |
+| `fewest_components` | joins the fewest components | [Morone et al. (2016)](https://doi.org/10.1038/srep30062) |
+| `smallest_lcc` | gives the smallest LCC | [Mugisha and Zhou (2016)](https://doi.org/10.1103/PhysRevE.94.012305) |
 
 They have the same parameters:
 
@@ -204,9 +204,9 @@ curves, their names are also written next to them.
 |---|---|
 | Square | None |
 | Plus | A step of the algorithm itself, e.g. Collective Influence |
-| Circle | `smallest_component` (R1) |
-| Triangle | `fewest_components` (R2) |
-| Diamond | `smallest_lcc` (R3) |
+| Circle | `smallest_component` |
+| Triangle | `fewest_components` |
+| Diamond | `smallest_lcc` |
 
 The marker is solid with `ties=index:order=degree`, empty with `ties=last_removed:order=degree`, and filled only on a half with
 `order=original`.

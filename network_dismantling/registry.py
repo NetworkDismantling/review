@@ -552,7 +552,7 @@ class MethodVariant:
             self.reinsertion.method, self.reinsertion.parameters
         )
 
-        return f"{label} + {reinsertion}" if attribute == "name" else f"{label} +{reinsertion}"
+        return f"{label} + {reinsertion}"
 
     @property
     def reinsertion_key(self) -> Optional[str]:

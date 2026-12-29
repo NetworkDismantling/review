@@ -194,7 +194,7 @@ class TestNames:
         [other] = select_variants("ranking:depth=2+put_back_last:count=1:order=degree")
 
         assert named.short_name == "Rk (depth=1) +R"
-        assert other.short_name == "Rk (depth=2) +PBL (count=1, order=degree)"
+        assert other.short_name == "Rk (depth=2) + PBL (count=1, order=degree)"
         assert other.plot_color == "red"
 
     def test_wrong_names_are_rejected(self, put_back_last):
@@ -272,7 +272,7 @@ class TestReinsertionThatIsPartOfTheMethod:
         [other] = select_variants("deep+put_back_last:count=2:order=degree")
 
         assert other.key == "ranking:depth=2:weight=0.5+put_back_last:count=2:order=degree:target=threshold"
-        assert other.short_name == "Rk (depth=2) +PBL (count=2, order=degree)"
+        assert other.short_name == "Rk (depth=2) + PBL (count=2, order=degree)"
 
     def test_none_is_also_accepted_by_the_other_methods(self, ranking):
         assert select_variants("ranking+none") == select_variants("ranking")

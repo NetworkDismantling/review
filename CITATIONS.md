@@ -3,7 +3,7 @@ In this section, we provide the citations for the paper, for the data, for the a
 
 ## How to cite the paper
 
-> Artime, O., Grassia, M., De Domenico, M. et al. Robustness and resilience of complex networks. Nat Rev Phys (2024). https://doi.org/10.1038/s42254-023-00676-y
+> Artime, O., Grassia, M., De Domenico, M. et al. Robustness and resilience of complex networks. Nat Rev Phys 6, 114–131 (2024). https://doi.org/10.1038/s42254-023-00676-y
 
 BibTex:
 
@@ -18,8 +18,11 @@ BibTex:
 	id = {Artime2024},
 	isbn = {2522-5820},
 	journal = {Nature Reviews Physics},
+	number = {2},
+	pages = {114--131},
 	title = {Robustness and resilience of complex networks},
 	url = {https://doi.org/10.1038/s42254-023-00676-y},
+	volume = {6},
 	year = {2024},
 	bdsk-url-1 = {https://doi.org/10.1038/s42254-023-00676-y}
 }
@@ -41,6 +44,10 @@ DO  - 10.1038/s42254-023-00676-y
 ID  - Artime2024
 SN  - 2522-5820
 T2  - Nature Reviews Physics
+VL  - 6
+IS  - 2
+SP  - 114
+EP  - 131
 TI  - Robustness and resilience of complex networks
 UR  - https://doi.org/10.1038/s42254-023-00676-y
 PY  - 2024
@@ -66,10 +73,12 @@ See the [Datasets](dataset/README.md) section for more information.
 - [Network Entanglement (NE)](#network-entanglement-ne)
 - [Vertex Entanglement (VE)](#vertex-entanglement-ve)
 - [Node heuristics](#node-heuristics)
-  - Degree
-  - Betweenness
-  - Eigenvector centrality
-  - PageRank
+  - [Degree and random order](#degree-and-random-order)
+  - [Betweenness centrality](#betweenness-centrality)
+  - [Eigenvector centrality](#eigenvector-centrality)
+  - [PageRank](#pagerank)
+  - [Dynamic heuristics](#dynamic-heuristics)
+- [Reinsertion](#reinsertion)
 
 
 ### Collective Influence (CI)
@@ -120,7 +129,8 @@ DOI: [10.1007/978-3-031-28276-8_8](https://link.springer.com/chapter/10.1007/978
   address="Cham",
   pages="86--94",
   abstract="Network dismantling deals with the removal of nodes or edges to disrupt the largest connected component of a network. In this work we introduce CoreGDM, a trainable algorithm for network dismantling via node-removal. The approach is based on Geometric Deep Learning and that merges the Graph Dismantling Machine (GDM) [19] framework with the CoreHD [40] algorithm, by attacking the 2-core of the network using a learnable score function in place of the degree-based one. Extensive experiments on fifteen real-world networks show that CoreGDM outperforms the original GDM formulation and the other state-of-the-art algorithms, while also being more computationally efficient.",
-  isbn="978-3-031-28276-8"
+  isbn="978-3-031-28276-8",
+  doi="10.1007/978-3-031-28276-8_8"
 }
 ``` 
 
@@ -151,7 +161,7 @@ DOI [10.1038/srep37954](https://doi.org/10.1038/srep37954)
 
 ### Ensemble GND (EGND)
 DOI [10.1007/978-3-030-36687-2_65](https://doi.org/10.1007/978-3-030-36687-2_65)
-> Ren, X.-L., Antulov-Fantulin, N.: Ensemble approach for generalized network dismantling. In: Cherifi, H., Gaito, S., Mendes, J.F., Moro, E., Rocha, L.M. (eds.) Complex Networks and Their Applications VIII, pp. 783–793. Springer, Cham (2020)
+> Ren, X.-L., Antulov-Fantulin, N.: Ensemble approach for generalized network dismantling. In: Cherifi, H., Gaito, S., Mendes, J.F., Moro, E., Rocha, L.M. (eds.) Complex Networks and Their Applications VIII, pp. 783–793. Springer, Cham (2020). https://doi.org/10.1007/978-3-030-36687-2_65
 
 ```bibtex
 @InProceedings{10.1007/978-3-030-36687-2_65,
@@ -169,7 +179,8 @@ DOI [10.1007/978-3-030-36687-2_65](https://doi.org/10.1007/978-3-030-36687-2_65)
     address="Cham",
     pages="783--793",
     abstract="Finding a set of nodes in a network, whose removal fragments the network below some target size at minimal cost is called network dismantling problem and it belongs to the NP-hard computational class. In this paper, we explore the (generalized) network dismantling problem by exploring the spectral approximation with the variant of the power-iteration method. In particular, we explore the network dismantling solution landscape by creating the ensemble of possible solutions from different initial conditions and a different number of iterations of the spectral approximation.",
-    isbn="978-3-030-36687-2"
+    isbn="978-3-030-36687-2",
+    doi="10.1007/978-3-030-36687-2_65"
 }
 ``` 
 
@@ -287,8 +298,9 @@ DOI [10.1073/pnas.1605083113](https://doi.org/10.1073/pnas.1605083113)
 Multi-scale network entanglement for network dismantling.
 
 DOI [10.1038/s42005-021-00633-0](https://doi.org/10.1038/s42005-021-00633-0)
-```bibtex
+> Ghavasieh, A., Stella, M., Biamonte, J., De Domenico, M.: Unraveling the effects of multiscale network entanglement on empirical systems. Communications Physics 4, 129 (2021). https://doi.org/10.1038/s42005-021-00633-0
 
+```bibtex
 @article{Ghavasieh2021unraveling,
 	abstract = {Complex systems are large collections of entities that organize themselves into non-trivial structures, represented as networks. One of their key emergent properties is robustness against random failures or targeted attacks ---i.e., the networks maintain their integrity under removal of nodes or links. Here, we introduce network entanglement to study network robustness through a multiscale lens, encoded by the time required for information diffusion through the system. Our measure's foundation lies upon a recently developed statistical field theory for information dynamics within interconnected systems. We show that at the smallest temporal scales, the node-network entanglement reduces to degree, whereas at extremely large scales, it measures the direct role played by each node in keeping the network connected. At the meso-scale, entanglement plays a more important role, measuring the importance of nodes for the transport properties of the system. We use entanglement as a centrality measure capturing the role played by nodes in keeping the overall diversity of the information flow. As an application, we study the disintegration of empirical social, biological and transportation systems, showing that the nodes central for information dynamics are also responsible for keeping the network integrated.},
 	author = {Ghavasieh, Arsham and Stella, Massimo and Biamonte, Jacob and De Domenico, Manlio},
@@ -309,9 +321,9 @@ DOI [10.1038/s42005-021-00633-0](https://doi.org/10.1038/s42005-021-00633-0)
 ### Vertex Entanglement (VE)
 
 DOI [10.1038/s42005-023-01483-8](https://doi.org/10.1038/s42005-023-01483-8)
+> Huang, Y., Wang, H., Ren, X.-L., Lü, L.: Identifying key players in complex networks via network entanglement. Communications Physics 7, 19 (2024). https://doi.org/10.1038/s42005-023-01483-8
 
 ```bibtex
-
 @article{Huang2024empirical,
 	abstract = {Empirical networks exhibit significant heterogeneity in node connections, resulting in a few vertices playing critical roles in various scenarios, including decision-making, viral marketing, and population immunization. Thus, identifying key vertices is a fundamental research problem in Network Science. In this paper, we introduce vertex entanglement (VE), an entanglement-based metric capable of quantifying the perturbations caused by individual vertices on spectral entropy, residing at the intersection of quantum information and network science. Our analytical analysis reveals that VE is closely related to network robustness and information transmission ability. As an application, VE offers an approach to the challenging problem of optimal network dismantling, and empirical experiments demonstrate its superiority over state-of-the-art algorithms. Furthermore, VE also contributes to the diagnosis of autism spectrum disorder (ASD), with significant distinctions in hub disruption indices based on VE between ASD and typical controls, promising a diagnostic role for VE in ASD assessment.},
 	author = {Huang, Yiming and Wang, Hao and Ren, Xiao-Long and L{\"u}, Linyuan},
@@ -331,7 +343,133 @@ DOI [10.1038/s42005-023-01483-8](https://doi.org/10.1038/s42005-023-01483-8)
 
 
 ### Node heuristics
-TODO
+
+#### Degree and random order
+Removal of the nodes with the highest degree (attacks), and of random nodes (failures).
+
+DOI [10.1038/35019019](https://doi.org/10.1038/35019019)
+> Albert, R., Jeong, H., Barabási, A.-L.: Error and attack tolerance of complex networks. Nature 406, 378–382 (2000). https://doi.org/10.1038/35019019
+
+```bibtex
+@article{albert2000error,
+    title   = {Error and attack tolerance of complex networks},
+    author  = {Albert, R{\'e}ka and Jeong, Hawoong and Barab{\'a}si, Albert-L{\'a}szl{\'o}},
+    journal = {Nature},
+    volume  = {406},
+    number  = {6794},
+    pages   = {378--382},
+    year    = {2000},
+    doi     = {10.1038/35019019},
+    url     = {https://doi.org/10.1038/35019019}
+}
+```
+
+#### Betweenness centrality
+Definition of the centrality.
+
+DOI [10.2307/3033543](https://doi.org/10.2307/3033543)
+> Freeman, L.C.: A set of measures of centrality based on betweenness. Sociometry 40(1), 35–41 (1977). https://doi.org/10.2307/3033543
+
+```bibtex
+@article{freeman1977set,
+    title   = {A Set of Measures of Centrality Based on Betweenness},
+    author  = {Freeman, Linton C.},
+    journal = {Sociometry},
+    volume  = {40},
+    number  = {1},
+    pages   = {35--41},
+    year    = {1977},
+    doi     = {10.2307/3033543},
+    url     = {https://doi.org/10.2307/3033543}
+}
+```
+
+#### Eigenvector centrality
+Definition of the centrality.
+
+DOI [10.1080/0022250X.1972.9989806](https://doi.org/10.1080/0022250X.1972.9989806)
+> Bonacich, P.: Factoring and weighting approaches to status scores and clique identification. The Journal of Mathematical Sociology 2(1), 113–120 (1972). https://doi.org/10.1080/0022250X.1972.9989806
+
+```bibtex
+@article{bonacich1972factoring,
+    title   = {Factoring and weighting approaches to status scores and clique identification},
+    author  = {Bonacich, Phillip},
+    journal = {The Journal of Mathematical Sociology},
+    volume  = {2},
+    number  = {1},
+    pages   = {113--120},
+    year    = {1972},
+    doi     = {10.1080/0022250X.1972.9989806},
+    url     = {https://doi.org/10.1080/0022250X.1972.9989806}
+}
+```
+
+#### PageRank
+Definition of the centrality.
+
+DOI [10.1016/S0169-7552(98)00110-X](https://doi.org/10.1016/S0169-7552(98)00110-X)
+> Brin, S., Page, L.: The anatomy of a large-scale hypertextual Web search engine. Computer Networks and ISDN Systems 30(1–7), 107–117 (1998). https://doi.org/10.1016/S0169-7552(98)00110-X
+
+```bibtex
+@article{brin1998anatomy,
+    title   = {The anatomy of a large-scale hypertextual {Web} search engine},
+    author  = {Brin, Sergey and Page, Lawrence},
+    journal = {Computer Networks and ISDN Systems},
+    volume  = {30},
+    number  = {1--7},
+    pages   = {107--117},
+    year    = {1998},
+    doi     = {10.1016/S0169-7552(98)00110-X},
+    url     = {https://doi.org/10.1016/S0169-7552(98)00110-X}
+}
+```
+
+#### Dynamic heuristics
+Scores computed again after each removal, there for the degree and the betweenness. Please also cite the paper of the centrality.
+
+DOI [10.1103/PhysRevE.65.056109](https://doi.org/10.1103/PhysRevE.65.056109)
+> Holme, P., Kim, B.J., Yoon, C.N., Han, S.K.: Attack vulnerability of complex networks. Physical Review E 65, 056109 (2002). https://doi.org/10.1103/PhysRevE.65.056109
+
+```bibtex
+@article{holme2002attack,
+    title   = {Attack vulnerability of complex networks},
+    author  = {Holme, Petter and Kim, Beom Jun and Yoon, Chang No and Han, Seung Kee},
+    journal = {Physical Review E},
+    volume  = {65},
+    number  = {5},
+    pages   = {056109},
+    year    = {2002},
+    doi     = {10.1103/PhysRevE.65.056109},
+    url     = {https://doi.org/10.1103/PhysRevE.65.056109}
+}
+```
+
+### Reinsertion
+| Reinsertion | Paper |
+|---|---|
+| `smallest_component` | [Min-Sum & greedy reinsertion algorithm](#min-sum-ms--greedy-reinsertion-algorithm) |
+| `fewest_components` | [Collective Influence (CI)](#collective-influence-ci) |
+| `smallest_lcc` | [Smallest LCC reinsertion](#smallest-lcc-reinsertion) |
+
+#### Smallest LCC reinsertion
+The reinsertion of the belief propagation-guided decimation (BPD).
+
+DOI [10.1103/PhysRevE.94.012305](https://doi.org/10.1103/PhysRevE.94.012305)
+> Mugisha, S., Zhou, H.-J.: Identifying optimal targets of network attack by belief propagation. Physical Review E 94, 012305 (2016). https://doi.org/10.1103/PhysRevE.94.012305
+
+```bibtex
+@article{mugisha2016identifying,
+    title   = {Identifying optimal targets of network attack by belief propagation},
+    author  = {Mugisha, Salomon and Zhou, Hai-Jun},
+    journal = {Physical Review E},
+    volume  = {94},
+    number  = {1},
+    pages   = {012305},
+    year    = {2016},
+    doi     = {10.1103/PhysRevE.94.012305},
+    url     = {https://doi.org/10.1103/PhysRevE.94.012305}
+}
+```
 
 ## Libraries
 

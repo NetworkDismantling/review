@@ -82,7 +82,10 @@ def _details(method: DismantlingMethod | ReinsertionMethod) -> List[str]:
     if method.license_file:
         lines += ["", f"License: {method.license_file}"]
 
-    return [*lines, "", "Cite as:", method.citation.strip()]
+    if method.citation:
+        lines += ["", "Cite as:", method.citation.strip()]
+
+    return lines
 
 
 def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> None:

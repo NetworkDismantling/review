@@ -44,6 +44,27 @@ from network_dismantling.heuristics.sorters import (
 )
 from network_dismantling.registry import Parameter
 
+_ATTACKS_AND_FAILURES = (
+    "Albert, R., Jeong, H., Barabási, A.-L.: Error and attack tolerance of complex networks. "
+    "Nature 406, 378–382 (2000). https://doi.org/10.1038/35019019"
+)
+_BETWEENNESS = (
+    "Freeman, L.C.: A set of measures of centrality based on betweenness. "
+    "Sociometry 40(1), 35–41 (1977). https://doi.org/10.2307/3033543"
+)
+_EIGENVECTOR = (
+    "Bonacich, P.: Factoring and weighting approaches to status scores and clique identification. "
+    "The Journal of Mathematical Sociology 2(1), 113–120 (1972). https://doi.org/10.1080/0022250X.1972.9989806"
+)
+_PAGERANK = (
+    "Brin, S., Page, L.: The anatomy of a large-scale hypertextual Web search engine. "
+    "Computer Networks and ISDN Systems 30(1–7), 107–117 (1998). https://doi.org/10.1016/S0169-7552(98)00110-X"
+)
+_SCORED_AGAIN = (
+    "Holme, P., Kim, B.J., Yoon, C.N., Han, S.K.: Attack vulnerability of complex networks. "
+    "Physical Review E 65, 056109 (2002). https://doi.org/10.1103/PhysRevE.65.056109"
+)
+
 # ---------------------------------------------------------------------------
 # Static heuristics (scored once, then removed by decreasing score)
 # ---------------------------------------------------------------------------
@@ -53,6 +74,7 @@ from network_dismantling.registry import Parameter
     short_name="Degree",
     method_type="heuristic",
     description="Remove nodes by decreasing normalised degree.",
+    citation=_ATTACKS_AND_FAILURES,
 )
 @dismantler_wrapper
 def degree(network: Graph, **kwargs):
@@ -64,6 +86,7 @@ def degree(network: Graph, **kwargs):
     short_name="EigC",
     method_type="heuristic",
     description="Remove nodes by decreasing eigenvector centrality.",
+    citation=_EIGENVECTOR,
 )
 @dismantler_wrapper
 def eigenvector_centrality(network: Graph, **kwargs):
@@ -75,6 +98,7 @@ def eigenvector_centrality(network: Graph, **kwargs):
     short_name="PR",
     method_type="heuristic",
     description="Remove nodes by decreasing PageRank score.",
+    citation=_PAGERANK,
 )
 @dismantler_wrapper
 def pagerank(network: Graph, **kwargs):
@@ -86,6 +110,7 @@ def pagerank(network: Graph, **kwargs):
     short_name="BC",
     method_type="heuristic",
     description="Remove nodes by decreasing betweenness centrality.",
+    citation=_BETWEENNESS,
 )
 @dismantler_wrapper
 def betweenness_centrality(network: Graph, **kwargs):
@@ -97,6 +122,7 @@ def betweenness_centrality(network: Graph, **kwargs):
     short_name="Rnd",
     method_type="heuristic",
     description="Remove nodes in random order (baseline).",
+    citation=_ATTACKS_AND_FAILURES,
     parameters={"seed": Parameter([0], minimum=0)},
 )
 @dismantler_wrapper
@@ -139,6 +165,7 @@ def _rescored(network: Graph, metric: NodeMetric, stop_condition: int, num_threa
     short_name="Degree (dynamic)",
     method_type="heuristic",
     description="Remove the node with the highest degree, computed again after each removal.",
+    citation=_SCORED_AGAIN,
     dynamic=True,
 )
 @dismantler_wrapper
@@ -151,6 +178,7 @@ def degree_dynamic(network: Graph, stop_condition: int, num_threads: int = 1, **
     short_name="EigC (dynamic)",
     method_type="heuristic",
     description="Remove the node with the highest eigenvector centrality, computed again after each removal.",
+    citation=f"{_EIGENVECTOR}\n{_SCORED_AGAIN}",
     dynamic=True,
 )
 @dismantler_wrapper
@@ -163,6 +191,7 @@ def eigenvector_centrality_dynamic(network: Graph, stop_condition: int, num_thre
     short_name="PR (dynamic)",
     method_type="heuristic",
     description="Remove the node with the highest PageRank score, computed again after each removal.",
+    citation=f"{_PAGERANK}\n{_SCORED_AGAIN}",
     dynamic=True,
 )
 @dismantler_wrapper
@@ -175,6 +204,7 @@ def pagerank_dynamic(network: Graph, stop_condition: int, num_threads: int = 1, 
     short_name="BC (dynamic)",
     method_type="heuristic",
     description="Remove the node with the highest betweenness centrality, computed again after each removal.",
+    citation=f"{_BETWEENNESS}\n{_SCORED_AGAIN}",
     dynamic=True,
 )
 @dismantler_wrapper

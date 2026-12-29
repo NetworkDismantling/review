@@ -1,8 +1,10 @@
 """The commands of ndbench: what they check, what they write and when they fail."""
 import json
+import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -18,7 +20,10 @@ from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.plot import best_runs, select_runs
 from network_dismantling.plot_theme import PALETTES
+from network_dismantling.registry import dismantling_methods, reinsertion_methods
 from network_dismantling.table_output import make_table
+
+ROOT = Path(__file__).parent.parent
 
 
 @pytest.fixture
@@ -148,6 +153,23 @@ class TestMethods:
         assert capsys.readouterr().out == by_key
         assert "GNDR = GND:seed=5489+smallest_component" in by_key
         assert "Cite as:\nRen, X.-L." in by_key
+
+    def test_only_a_method_with_a_paper_says_how_to_cite_it(self, capsys):
+        main(["methods", "pagerank_dynamic"])
+        assert "10.1016/S0169-7552(98)00110-X\nHolme" in capsys.readouterr().out
+
+        main(["methods", "exact_search"])
+        assert "Cite as" not in capsys.readouterr().out
+
+    def test_the_papers_of_the_methods_are_in_the_list_of_citations(self):
+        listed = set(re.findall(r"^DOI:? \[(.+?)\]", (ROOT / "CITATIONS.md").read_text(), re.MULTILINE))
+        cited = {
+            key: re.findall(r"https://doi\.org/(\S+)", method.citation)
+            for key, method in {**dismantling_methods, **reinsertion_methods}.items()
+        }
+
+        assert {key for key, papers in cited.items() if not papers} == {"exact_search"}  # It has no paper
+        assert {paper for papers in cited.values() for paper in papers} <= listed
 
 
 class TestTable:

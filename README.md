@@ -17,7 +17,7 @@ Giuseppe Mangioni, Matjaž Perc and Filippo Radicchi.
 Linux (x86-64) and macOS (Apple silicon) are supported.
 
 ```bash
-git clone https://github.com/NetworkDismantling/review.git
+git clone --branch v2 https://github.com/NetworkDismantling/review.git
 cd review
 pixi run install-local
 ```

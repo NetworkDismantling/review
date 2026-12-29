@@ -164,9 +164,9 @@ networks where some method has no result, that would make the averages not compa
 
 ### Methods that are the best of a grid
 
-GDM and CoreGDM have many trained models, and all their runs are stored. Tables and plots show the best one for each network, **on the
-metric that is compared**: the model with the lowest AUC is often not the one with the fewest removals. The times are those of
-the run with the lowest AUC.
+GDM and CoreGDM have many trained models, DomiRank many values of `sigma`, and all their runs are stored. Tables and plots show
+the best one for each network, **on the metric that is compared**: the model with the lowest AUC is often not the one with the
+fewest removals. The times are those of the run with the lowest AUC.
 
 The best model for a network is only known after trying all of them on it. With `--fixed-parameters`, `ndbench table` uses instead,
 for each network, the parameters with the best average on the other ones. When a method with a grid is compared with methods
@@ -238,8 +238,8 @@ print(runs[["network", "heuristic", "rem_num", "r_auc"]])
 ```
 
 `include_removals=True` adds the nodes removed, in order, with the size of the components after each removal.
-`all_candidates=True` keeps all the models of GDM and CoreGDM. All the columns of the files are read by
-`RunStore(path).read()`, in `network_dismantling.common.storage.run_store`.
+`all_candidates=True` keeps all the models of GDM and CoreGDM, and all the values of `sigma` of DomiRank. All the columns of the
+files are read by `RunStore(path).read()`, in `network_dismantling.common.storage.run_store`.
 
 | Column | Meaning |
 |---|---|

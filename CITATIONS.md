@@ -64,6 +64,7 @@ See the [Datasets](dataset/README.md) section for more information.
 - [Collective Influence (CI)](#collective-influence-ci)
 - [CoreGDM](#coregdm)
 - [CoreHD](#corehd)
+- [DomiRank](#domirank)
 - [Ensemble GND (EGND)](#ensemble-gnd-egnd)
 - [Explosive Immunization (EI)](#explosive-immunization-ei)
 - [FINDER](#finder)
@@ -158,6 +159,28 @@ DOI [10.1038/srep37954](https://doi.org/10.1038/srep37954)
 }
 ``` 
 
+
+### DomiRank
+DOI [10.1038/s41467-023-44257-0](https://doi.org/10.1038/s41467-023-44257-0)
+> Engsig, M., Tejedor, A., Moreno, Y., Foufoula-Georgiou, E., Kasmi, C.: DomiRank Centrality reveals structural fragility of complex networks via node dominance. Nature Communications 15(1), 56 (2024). https://doi.org/10.1038/s41467-023-44257-0
+
+```bibtex
+@Article{Engsig2024,
+    author={Engsig, Marcus
+    and Tejedor, Alejandro
+    and Moreno, Yamir
+    and Foufoula-Georgiou, Efi
+    and Kasmi, Chaouki},
+    title={DomiRank Centrality reveals structural fragility of complex networks via node dominance},
+    journal={Nature Communications},
+    year={2024},
+    volume={15},
+    number={1},
+    pages={56},
+    doi={10.1038/s41467-023-44257-0},
+    url={https://doi.org/10.1038/s41467-023-44257-0}
+}
+```
 
 ### Ensemble GND (EGND)
 DOI [10.1007/978-3-030-36687-2_65](https://doi.org/10.1007/978-3-030-36687-2_65)

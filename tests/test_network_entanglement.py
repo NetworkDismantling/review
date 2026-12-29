@@ -8,12 +8,12 @@ from graph_tool.generation import complete_graph
 from threadpoolctl import threadpool_limits
 
 from network_dismantling.common.laplacian import simple_adjacency
+from network_dismantling.common.scores import tie_scores
 from network_dismantling.multiscale_entanglement import entanglement as module
 from network_dismantling.multiscale_entanglement.entanglement import (
     NUM_TERMS,
     entanglement,
     rational_terms,
-    tie_scores,
 )
 from network_dismantling.multiscale_entanglement.original import network_entanglement as original
 from network_dismantling.registry import select_variants

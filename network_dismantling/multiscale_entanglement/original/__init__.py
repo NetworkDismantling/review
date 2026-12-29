@@ -20,12 +20,12 @@ from graph_tool import Graph
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.laplacian import laplacian_eigenvectors, simple_adjacency
 from network_dismantling.common.logging.pipe import LogPipe
+from network_dismantling.common.scores import tie_scores
 from network_dismantling.multiscale_entanglement.entanglement import (
     beta_large,
     beta_mid,
     beta_small,
     rounding_error,
-    tie_scores,
 )
 
 FUNCTIONS = {beta_small: "entanglement_small", beta_mid: "entanglement_mid", beta_large: "entanglement_large"}

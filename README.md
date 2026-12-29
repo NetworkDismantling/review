@@ -58,6 +58,7 @@ pixi run -e gdl ndbench run -m GDM -l dataset/test_review -F corruption -t 0.1
 | [Collective Influence](CITATIONS.md#collective-influence-ci) | `CollectiveInfluence` |
 | [CoreGDM](CITATIONS.md#coregdm) | `CoreGDM` |
 | [CoreHD](CITATIONS.md#corehd) | `CoreHD` |
+| [DomiRank](CITATIONS.md#domirank) | `domirank` |
 | [Ensemble GND](CITATIONS.md#ensemble-gnd-egnd) | `EGND` |
 | [Explosive Immunization](CITATIONS.md#explosive-immunization-ei) | `ExplosiveImmunization` |
 | [Generalized Network Dismantling](CITATIONS.md#generalized-network-dismantling-gnd) | `GND` |

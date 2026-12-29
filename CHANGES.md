@@ -98,6 +98,13 @@ Some results of this version are different, for the reasons given below for each
 
 - CoreHD is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included. The only exception is when that one does not count some nodes while putting them back: it is rare, and the number of removals changes slightly.
 
+## DomiRank
+
+- DomiRank (`domirank`) is a new method, that was not in the review. It was written from the formula of the paper, and removes the nodes
+  in the order of the scores computed once on the whole network.
+- Its parameter `sigma` is the competition between the nodes, as a fraction of the highest one for which the scores exist. As its
+  authors do, 100 values are tried on each network, and the result is the best of them. `domirank:sigma=0.5` runs only one.
+
 ## Generalized Network Dismantling
 
 - Generalized Network Dismantling (GND) is a compiled module, and no longer a separate program. It removes the same nodes as the original C++ code, ties included.

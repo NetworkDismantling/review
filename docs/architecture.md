@@ -40,9 +40,9 @@ Two rules keep the comparison fair:
 
 - **A method is what its authors published.** The rule for the removals (all the nodes, or only those in the LCC), the reinsertion and
   the defaults are theirs. If the paper and the program of the authors differ, the program is followed, since it gave their results.
-- **All the candidates of a grid are stored.** Which one is the best is decided by those who read the results. GDM and CoreGDM
-  declare `best_of`: their result is the best model on each network, for the metric that is compared (`best_candidates`), or the one that
-  is the best on the other networks (`fixed_candidates`).
+- **All the candidates of a grid are stored.** Which one is the best is decided by those who read the results. GDM, CoreGDM and
+  DomiRank declare `best_of`: their result is the best model, or value of `sigma`, on each network, for the metric that is
+  compared (`best_candidates`), or the one that is the best on the other networks (`fixed_candidates`).
 
 ## Running
 

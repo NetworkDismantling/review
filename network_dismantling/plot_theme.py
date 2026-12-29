@@ -135,6 +135,7 @@ THEME: Mapping[str, Tuple[str, str]] = {
     "MS": ("green", "solid"),
     "MSR": ("green", "solid"),
     "vertex_entanglement": ("violet", "solid"),
+    "domirank": ("violet", "dashed"),
     "CollectiveInfluence:l=1": ("red", "dotted"),
     "CollectiveInfluence:l=2": ("red", "solid"),
     "CollectiveInfluence:l=3": ("red", "dashed"),

@@ -20,6 +20,7 @@ from scipy.sparse import csr_array
 from threadpoolctl import threadpool_limits
 
 from network_dismantling.common.laplacian import laplacian_eigenvectors, simple_adjacency
+from network_dismantling.common.scores import tie_scores
 
 # Beta values
 beta_small = 0.9
@@ -149,19 +150,6 @@ def detached_traces(matrix: csr_array,
             traces.product[nodes] += product
 
     return traces
-
-
-def tie_scores(scores: np.ndarray, tolerance: float) -> np.ndarray:
-    """Give the same score to the nodes whose scores only differ by the rounding.
-
-    Equivalent nodes, e.g. the leaves of the same node, would otherwise have an arbitrary order.
-    """
-    order = np.argsort(scores, kind="stable")
-    is_first = np.diff(scores[order], prepend=-np.inf) > tolerance
-    tied = np.empty_like(scores)
-    tied[order] = scores[order][is_first][np.cumsum(is_first) - 1]
-
-    return tied
 
 
 def rounding_error(time_scale: float, largest_eigenvalue: float) -> float:

@@ -9,6 +9,7 @@ CoreGDM are only in the `gdl` environment: `pixi run -e gdl ndbench ...`.
 | [`methods`](#choosing-the-methods) | List the methods and their parameters |
 | [`table`](#tables-and-plots) | Compare the methods in a table |
 | [`plot`](#tables-and-plots) | Plot the dismantling curves |
+| [`best`](#the-best-results-known) | Keep the best results known for each network, and check them |
 | [`convert`](#your-own-networks) | Convert networks from other formats |
 | [`import`](#results-of-the-previous-versions) | Import the results of the previous versions |
 | [`compare`](#comparing-with-the-original-code) | Compare the methods with the code of their authors |
@@ -193,6 +194,27 @@ rankings: look at both.
   [networks.py](../network_dismantling/networks.py).
 - The ranks depend on which methods are compared.
 - All the methods need a result for all the networks. Otherwise, `--drop-incomplete` chooses what to leave out.
+
+### The best results known
+
+100 is the best of the methods that are in the table, which may all be far from the optimum. The optimum can only be computed for
+small networks, with `exact_search`. For the others, `ndbench best` keeps the best results found so far:
+
+```bash
+ndbench best -r results/runs -l dataset/test_review -o results/best_known
+ndbench table -r results/runs --best-known results/best_known --metric rem_num
+```
+
+The first command compares the runs with the records in the output directory, and adds those that are better. There is a record for
+each network and threshold, both for `r_auc` and for `rem_num`. It has the nodes, in order: they are removed again from the network
+before they are added, and a run that does not give the stored sizes is rejected. So the results of others can be used too, and with
+a new output directory the command only checks them.
+
+With `--best-known`, 100 in the table is the record of each network. A method below 100 has a better result than the record. With
+`--statistics`, `Best`, `Within` and `Median` refer to the records, while the ranks are the same. It also accepts
+any other directory of results: the best run in it is used.
+
+A record is not the optimum: the distance of a method from it is the least that its distance from the optimum can be.
 
 ### Styles and palettes
 

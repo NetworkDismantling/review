@@ -6,7 +6,7 @@ Some results of this version are different, for the reasons given below for each
 
 ## Command Line
 
-- One command, `ndbench`, replaces the scripts: `run`, `methods`, `plot`, `table`, `convert`, `import` and `compare`. See the
+- One command, `ndbench`, replaces the scripts: `run`, `methods`, `plot`, `table`, `best`, `convert`, `import` and `compare`. See the
   [usage](docs/usage.md).
 
 | Before | Now |
@@ -32,6 +32,8 @@ Some results of this version are different, for the reasons given below for each
 - GDM and CoreGDM have the best model for the metric that is compared. Before, it was always the one with the lowest AUC, so their
   number of removals in `ndbench table --metric rem_num` could be higher than that of another model. `--fixed-parameters` uses the
   model that is the best on the other networks.
+- `ndbench best` keeps the best results known for each network, with the nodes that prove them, and `ndbench table --best-known` compares
+  the methods with them. See the [usage](docs/usage.md#the-best-results-known).
 - Messages are written to the standard error, so that the output of a command can be saved.
 
 ## Pixi Environment Overhaul

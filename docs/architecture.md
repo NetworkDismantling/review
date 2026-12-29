@@ -71,6 +71,9 @@ must be kept in different directories. The weights of GDM are not in the ID eith
 Sizes are always stored as numbers of nodes, never as fractions. `run_frame.py` is the only reader for plots and tables, and
 `check_threshold` rejects the comparisons between different thresholds.
 
+The records of `best_known.py` are runs in a `RunStore` of their own, so they need no other format. Nothing is trusted: the network is
+recognised by its content, and sizes and metrics are computed again. Old records stay, since the readers take the lowest value.
+
 The files of the previous versions are only read by `utils/import_results.py`. They identify a network by its name, so the importer
 removes the nodes again and checks the size of the LCC. The old runs of GND are imported with `seed=1`, the seed that they used,
 and not with the default one, because the random engine was another. The runs of GDM whose model was not recorded are imported without

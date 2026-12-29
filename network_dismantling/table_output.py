@@ -20,6 +20,8 @@
 The best method on a network has 100, and one that needs twice as much has 200. The last row is the average
 over the networks. Methods without reinsertion come first, from the best to the worst.
 
+With --best-known, 100 is instead the best result known for the network, see 'ndbench best'.
+
 Synthetic networks can be grouped by the parameters of their model, that are read from their names. E.g.
 Erdos_Renyi_n1000_m3000_undirected_1 is an instance of ER (1k).
 
@@ -33,15 +35,17 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import pandas as pd
 import parse
 
+from network_dismantling.best_known import best_known_values
 from network_dismantling.common.cli_arguments import (
     add_results_arguments,
     add_verbosity_argument,
     make_parser,
+    results_directory,
     setup_logging,
 )
 from network_dismantling.common.humanize_helper import intword
 from network_dismantling.common.storage.run_frame import best_candidates, read_candidates
-from network_dismantling.comparison import compare_methods, fixed_candidates
+from network_dismantling.comparison import compare_methods, fixed_candidates, relative_to_best
 from network_dismantling.plot import get_short_name, rename_networks, replace_labels, select_runs
 from network_dismantling.registry import all_variants
 
@@ -131,6 +135,7 @@ def make_table(
         layout: str = "networks",
         descending: bool = False,
         drop_incomplete: Optional[str] = None,
+        best_known: Optional[pd.Series] = None,
 ) -> pd.DataFrame:
     """Return the table: a row for each network, or group of networks, and a column for each method.
 
@@ -140,13 +145,17 @@ def make_table(
         layout: One of :data:`LAYOUTS`.
         descending: Whether the highest value is the best.
         drop_incomplete: Leave out the ``networks``, or the ``methods``, without some of the results.
+        best_known: The value of each network that has 100, instead of that of the best method. See
+            :func:`~network_dismantling.best_known.best_known_values`.
 
     Raises:
         ValueError: If the name of a network cannot be read, or nothing is left.
     """
     table = _method_values(df, metric, LAYOUTS[layout], drop_incomplete)
-    best = table.max(axis="columns") if descending else table.min(axis="columns")
-    table = 100 * table.div(best, axis="index")
+    if best_known is not None:
+        rows = pd.DataFrame([LAYOUTS[layout](network) for network in best_known.index], index=best_known.index)
+        best_known = best_known.groupby([rows[name] for name in rows.columns]).mean().reindex(table.index)
+    table = 100 * relative_to_best(table, descending, best_known)
     average = table.mean(axis="index")
     table = table[_by_reinsertion(average.sort_values(ascending=not descending).index)]
 
@@ -162,6 +171,7 @@ def make_statistics(
         descending: bool = False,
         drop_incomplete: Optional[str] = None,
         fixed: Optional[pd.DataFrame] = None,
+        best_known: Optional[pd.Series] = None,
 ) -> pd.DataFrame:
     """Return the statistics of the methods, one for each row.
 
@@ -173,6 +183,7 @@ def make_statistics(
         descending: Whether the highest value is the best.
         drop_incomplete: Leave out the ``networks``, or the ``methods``, without some of the results.
         fixed: Output of :func:`~network_dismantling.comparison.fixed_candidates`, for one more column.
+        best_known: As in :func:`make_table`.
 
     Raises:
         ValueError: If results are missing, or are not enough.
@@ -183,7 +194,7 @@ def make_statistics(
         for runs in (df, fixed)
     )
 
-    return compare_methods(values, descending, fixed_values).round(1)
+    return compare_methods(values, descending, fixed_values, best_known).round(1)
 
 
 def _by_reinsertion(methods: Sequence[str]) -> List[str]:
@@ -205,6 +216,9 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     parser.add_argument("--fixed-parameters", action="store_true",
                         help="For the methods that are the best of a grid, as GDM: on each network, use the parameters "
                              "that are the best on the others, instead of the best ones for it")
+    parser.add_argument("--best-known", type=results_directory, nargs="+", metavar="DIR",
+                        help="Compare with the best results in these directories, instead of the best of the methods. "
+                             "Those of 'ndbench best', or any other")
     parser.add_argument("--drop-incomplete", choices=["networks", "methods"],
                         help="Leave out the networks, or the methods, without some of the results")
     parser.add_argument("--pivot", action="store_true", help="The methods on the rows")
@@ -214,9 +228,15 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     setup_logging(args.verbosity)
     if args.statistics and (args.layout != "networks" or args.pivot):
         parser.error("--statistics has its own layout: --layout and --pivot cannot be used with it")
+    if args.best_known and args.descending:
+        parser.error("--best-known is for metrics whose lowest value is the best, without --descending")
 
     try:
         candidates = select_runs(read_candidates(args.results), args.query)
+        best_known = None
+        if args.best_known:
+            best_known = best_known_values(args.best_known, candidates, args.metric)
+            candidates = candidates[candidates["network"].isin(best_known.index)]
         runs = best_candidates(candidates, args.metric, args.descending)
         fixed = None
         if args.fixed_parameters:
@@ -227,9 +247,9 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
             except ValueError as e:
                 logger.warning(f"No ranks with fixed parameters: {e}")
         if args.statistics:
-            table = make_statistics(runs, args.metric, args.descending, args.drop_incomplete, fixed)
+            table = make_statistics(runs, args.metric, args.descending, args.drop_incomplete, fixed, best_known)
         else:
-            table = make_table(runs, args.metric, args.layout, args.descending, args.drop_incomplete)
+            table = make_table(runs, args.metric, args.layout, args.descending, args.drop_incomplete, best_known)
     except (FileNotFoundError, ValueError) as e:
         parser.error(str(e))
 
@@ -248,6 +268,8 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
         name = f"{'statistics' if args.statistics else args.layout}_{args.metric}"
         if args.fixed_parameters:
             name += "_fixed"
+        if args.best_known:
+            name += "_best_known"
         table.to_csv(args.output / f"{name}.csv")
         table.to_latex(args.output / f"{name}.tex", float_format="%.1f", sparsify=True, na_rep="")
 

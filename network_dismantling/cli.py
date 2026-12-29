@@ -27,6 +27,7 @@ COMMANDS = {
     "methods": ("network_dismantling.list_methods", "list the methods and their parameters"),
     "plot": ("network_dismantling.plot", "plot the dismantling curves of each network"),
     "table": ("network_dismantling.table_output", "compare the methods in a table"),
+    "best": ("network_dismantling.best_known", "keep the best results known for each network, and check them"),
     "convert": ("network_dismantling.converter", "convert networks to another format"),
     "import": ("network_dismantling.utils.import_results", "import the results of the previous versions"),
     "compare": ("network_dismantling.utils.compare_originals", "compare the methods with the code of their authors"),

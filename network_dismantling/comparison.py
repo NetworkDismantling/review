@@ -43,14 +43,20 @@ NUM_RESAMPLES = 10_000
 WITHIN = [105, 120]
 
 
-def relative_to_best(values: pd.DataFrame, descending: bool = False) -> pd.DataFrame:
+def relative_to_best(
+        values: pd.DataFrame,
+        descending: bool = False,
+        best: Optional[pd.Series] = None,
+) -> pd.DataFrame:
     """Return how many times worse than the best one of its row each value is: 1 for the best ones.
 
     Args:
         values: A row for each network, a column for each method. They cannot be negative.
         descending: Whether the highest value is the best.
+        best: Compare with these values, one for each row, instead of the best one of the row.
     """
-    best = values.max(axis="columns") if descending else values.min(axis="columns")
+    if best is None:
+        best = values.max(axis="columns") if descending else values.min(axis="columns")
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = values.rdiv(best, axis="index") if descending else values.div(best, axis="index")
 
@@ -177,6 +183,7 @@ def compare_methods(
         values: pd.DataFrame,
         descending: bool = False,
         fixed_values: Optional[pd.DataFrame] = None,
+        best_known: Optional[pd.Series] = None,
 ) -> pd.DataFrame:
     """Return the statistics of each method, from the best average rank to the worst.
 
@@ -184,6 +191,7 @@ def compare_methods(
         values: A row for each network, a column for each method. They cannot be negative.
         descending: Whether the highest value is the best.
         fixed_values: The same, with the output of :func:`fixed_candidates`, for one more column.
+        best_known: The value of each network that has 100, instead of that of the best method.
 
     Raises:
         ValueError: If a value is missing, or there are not at least two methods and two different networks.
@@ -196,7 +204,7 @@ def compare_methods(
     if values.shape[1] < 2 or len(system_ranks) < 2:
         raise ValueError("The statistics need at least two methods, and two networks of different systems")
 
-    relative = 100 * relative_to_best(values, descending)
+    relative = 100 * relative_to_best(values, descending, None if best_known is None else best_known[values.index])
     low, high = _confidence_interval(system_ranks)
     table = pd.DataFrame({"Rank": system_ranks.mean(), "Low": low, "High": high})
     table = table.sort_values("Rank", kind="stable")

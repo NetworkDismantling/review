@@ -136,7 +136,7 @@ def read_candidates(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> pd.D
     """
     df = _read_runs(_as_list(paths))
 
-    return df[[name for name in [*_FRAME_COLUMNS, "candidate", "parameters", "network_hash", "seed"]
+    return df[[name for name in [*_FRAME_COLUMNS, "candidate", "parameters", "network_hash", "seed", "run_id"]
                if name in df.columns]]
 
 

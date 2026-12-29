@@ -104,7 +104,7 @@ Some results of this version are different, for the reasons given below for each
 - Ensemble GND (EGND) uses the same module, with all the processors, and keeps the shortest removal of its 1000 runs, as intended by its authors. Before, it kept the last one.
 - The random engine of GND is `std::mt19937`, that its authors require to reproduce the results of their paper. Before, it was the default of the compiler, and the results on macOS were different from those on Linux. The number of removals of a network can change in both directions, with no difference on average.
 - If a component cannot be split, GND reports an error. Before, the target was reached by removing other nodes by index. It happens when the target is of a few nodes.
-- The seed of GND is a parameter, e.g. `-m GND:seed=1,2,3`, as well as the number of runs of EGND, e.g. `-m EGND:runs=100`. The old results of GND are imported as `GND:seed=1`: they used that seed, with the old random engine.
+- The seed of GND is a parameter, e.g. `-m GND:seed=1,2,3`, and so are the seed of EGND, from which those of its runs are drawn, and the number of these runs, e.g. `-m EGND:runs=100:seed=1`. The default values are those of the authors. The old results of GND are imported as `GND:seed=1`: they used that seed, with the old random engine.
 
 ## Min-Sum
 

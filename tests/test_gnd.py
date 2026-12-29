@@ -67,7 +67,7 @@ def test_same_removals_in_a_large_network(stop_condition, num_removals, expected
 
 def test_same_runs_as_the_original_ensemble():
     graph = to_core_graph(collection["karate"])
-    seeds = ensemble_seeds(5)
+    seeds = ensemble_seeds(5, AUTHORS_SEED)
 
     assert seeds.tolist() == [4, 21, 24, 6, 8]
     assert [ensemble_gnd_run(graph, 4, seed).tolist() for seed in seeds] == [
@@ -80,14 +80,18 @@ def test_same_runs_as_the_original_ensemble():
 
 
 def test_same_runs_of_the_ensemble_in_a_large_network():
-    removed = [ensemble_gnd_run(make_large_network(), 300, seed) for seed in ensemble_seeds(3)]
+    removed = [ensemble_gnd_run(make_large_network(), 300, seed) for seed in ensemble_seeds(3, AUTHORS_SEED)]
 
     assert [len(run) for run in removed] == [999, 920, 939]
     assert digest(removed[1]) == "f82e955728d27aba4cfe809a18c4559dbfd6c962f72703f00a2fba0742530818"
 
 
 def test_the_ensemble_keeps_the_first_of_the_shortest_runs():
-    assert dismantle(EGND, collection["karate"], 4, runs=5) == [33, 0, 2, 1, 32, 23, 5, 24]
+    assert dismantle(EGND, collection["karate"], 4, runs=5, seed=AUTHORS_SEED) == [33, 0, 2, 1, 32, 23, 5, 24]
+
+
+def test_the_seed_of_the_ensemble_changes_those_of_its_runs():
+    assert ensemble_seeds(5, 1).tolist() == ensemble_seeds(5, 1).tolist() != ensemble_seeds(5, AUTHORS_SEED).tolist()
 
 
 def test_a_component_that_cannot_be_split_is_an_error():
@@ -104,4 +108,4 @@ def test_nothing_to_remove():
     assert gnd(graph, 2, AUTHORS_SEED).tolist() == []
     assert ensemble_gnd_run(graph, 2, seed=1).tolist() == []
     with pytest.raises(ValueError, match="at least one run"):
-        ensemble_seeds(0)
+        ensemble_seeds(0, AUTHORS_SEED)

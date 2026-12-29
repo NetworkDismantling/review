@@ -296,11 +296,11 @@ std::vector<std::int64_t> ensemble_gnd_run(const Graph& graph, std::int64_t max_
     });
 }
 
-std::vector<std::int64_t> ensemble_seeds(std::int64_t num_runs) {
-    std::mt19937 engine;
+std::vector<std::int64_t> ensemble_seeds(std::int64_t num_runs, std::uint32_t seed) {
+    std::mt19937 engine(seed);
     std::vector<std::int64_t> seeds(num_runs);
-    for (std::int64_t& seed : seeds) {
-        seed = static_cast<std::int64_t>(uniform(engine, 1, static_cast<double>(num_runs * num_runs)));
+    for (std::int64_t& run_seed : seeds) {
+        run_seed = static_cast<std::int64_t>(uniform(engine, 1, static_cast<double>(num_runs * num_runs)));
     }
     return seeds;
 }

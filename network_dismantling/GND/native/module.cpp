@@ -37,9 +37,9 @@ NB_MODULE(_native, m) {
 
     m.def(
         "ensemble_seeds",
-        [](std::int64_t num_runs) {
+        [](std::int64_t num_runs, std::uint32_t seed) {
             if (num_runs < 1) throw std::invalid_argument("there must be at least one run");
-            return ndbench::to_numpy(ndbench::ensemble_seeds(num_runs));
+            return ndbench::to_numpy(ndbench::ensemble_seeds(num_runs, seed));
         },
-        "num_runs"_a, "The seeds of the runs of an ensemble: they depend on their number.");
+        "num_runs"_a, "seed"_a, "The seeds of the runs of an ensemble: they depend on their number.");
 }

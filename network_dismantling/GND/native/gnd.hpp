@@ -34,6 +34,8 @@ std::vector<std::int64_t> ensemble_gnd_run(const Graph& graph, std::int64_t max_
                                            std::int64_t seed);
 
 /// The seeds of the runs of an ensemble, as in the code of the authors: they depend on their number.
-std::vector<std::int64_t> ensemble_seeds(std::int64_t num_runs);
+///
+/// @param seed Seed of the engine that draws them. The authors use the default one of the engine.
+std::vector<std::int64_t> ensemble_seeds(std::int64_t num_runs, std::uint32_t seed);
 
 }  // namespace ndbench

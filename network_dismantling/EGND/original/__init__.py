@@ -17,6 +17,7 @@ from graph_tool import Graph
 
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.common.logging.pipe import LogPipe
+from network_dismantling.GND.python_interface import AUTHORS_SEED
 
 _FOLDER = Path(__file__).resolve().parent
 
@@ -37,15 +38,19 @@ int C = {runs};
 def egnd(network: Graph,
          stop_condition: int,
          runs: int = 1000,
+         seed: int = AUTHORS_SEED,
          timeout: float | None = None,
          logger: logging.Logger = logging.getLogger("dummy"),
          **kwargs) -> np.ndarray:
     """Compile and run the program. The arguments are those of the method, plus ``timeout`` in seconds.
 
     Raises:
+        ValueError: If the seed is not the one of the program, that cannot be changed.
         subprocess.CalledProcessError: If the compilation or the program fail.
         subprocess.TimeoutExpired: If the program takes too long. It never ends if it cannot split a component.
     """
+    if seed != AUTHORS_SEED:
+        raise ValueError(f"The program of the authors only has the seed {AUTHORS_SEED}")
     removed = min(
         run_ensemble(network, stop_condition, runs=runs, timeout=timeout, logger=logger),
         key=len,

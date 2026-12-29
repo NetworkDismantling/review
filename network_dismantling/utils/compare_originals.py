@@ -4,11 +4,13 @@ Both dismantle the same networks: they must remove the same nodes, in the same o
 those in the given directories, random ones (that have many nodes with equal scores), or both.
 
 The code of the authors is in the ``original`` sub-package of each method, whose ``ORIGINALS`` has a
-function for each method. It has the same arguments, plus ``timeout``.
+function for each method. It has the same arguments, plus ``timeout``. ``APPROXIMATE``, if any, says why the
+removals of some of them may be different.
 
 There is a row for each comparison in the output file, written as soon as it is available. The exit code
 is 1 if any comparison finds a difference or fails. Those that reach the time limit are reported, but
-they say nothing about the result.
+they say nothing about the result. Neither do the differences from a program that only gives an approximate
+solution: a warning says which.
 """
 import csv
 import logging
@@ -18,6 +20,7 @@ from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 from subprocess import TimeoutExpired
+from types import ModuleType
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -43,6 +46,8 @@ from network_dismantling.registry import DismantlingMethod, MethodVariant
 logger = logging.getLogger(__name__)
 
 IDENTICAL, DIFFERENT, TIMEOUT, FAILED = "identical", "different", "timeout", "failed"
+# Different, from a program that is declared as approximate
+APPROXIMATE = "approximate"
 
 
 @dataclass
@@ -64,13 +69,22 @@ class Comparison:
     commit: Optional[str] = None
 
 
+def _original_module(method: DismantlingMethod) -> Optional[ModuleType]:
+    module_name = f"{method.function.__module__.rpartition('.')[0]}.original"
+
+    return None if find_spec(module_name) is None else import_module(module_name)
+
+
 def find_original(method: DismantlingMethod) -> Optional[Callable[..., Mapping[str, Any]]]:
     """Return the function that runs the code of the authors, or None if it is not available."""
-    module_name = f"{method.function.__module__.rpartition('.')[0]}.original"
-    if find_spec(module_name) is None:
-        return None
+    module = _original_module(method)
 
-    return import_module(module_name).ORIGINALS.get(method.key)
+    return None if module is None else module.ORIGINALS.get(method.key)
+
+
+def why_approximate(method: DismantlingMethod) -> Optional[str]:
+    """Return why the code of the authors may remove other nodes, or None if it must remove the same ones."""
+    return getattr(_original_module(method), "APPROXIMATE", {}).get(method.key)
 
 
 def first_difference(first: List[int], second: List[int]) -> Optional[int]:
@@ -178,6 +192,12 @@ def compare_grid(
     if any(variant.reinsertion is not None for variant in variants):
         raise ValueError("The reinsertion is a separate step: compare the method without it")
 
+    approximate = {}
+    for method in {variant.method.key: variant.method for variant in variants}.values():
+        if reason := why_approximate(method):
+            approximate[method.key] = reason
+            logger.warning(f"{method.key} is not expected to remove exactly the same nodes: {reason}")
+
     commit = collect_provenance([])["commit"]
     outcomes = Counter()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -194,6 +214,8 @@ def compare_grid(
                 except Exception as e:
                     logger.exception(f"{variant.key} failed on {name}: {e}")
                     result = {"outcome": FAILED}
+                if result["outcome"] == DIFFERENT and variant.method.key in approximate:
+                    result["outcome"] = APPROXIMATE
                 comparison = Comparison(
                     network=name,
                     network_hash=network_hash(network),

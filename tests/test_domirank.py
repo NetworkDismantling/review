@@ -1,4 +1,6 @@
 """The scores are compared with the formula of the paper, and with the dynamics that defines them."""
+from logging import getLogger
+
 import numpy as np
 import pytest
 from graph_tool import Graph
@@ -8,6 +10,7 @@ from scipy.sparse import csr_array
 from threadpoolctl import threadpool_limits
 
 from network_dismantling.domirank.domirank import MAX_DENSE_NODES, domirank_scores, lowest_eigenvalue
+from network_dismantling.domirank.original import run_program
 from network_dismantling.domirank.python_interface import domirank
 from network_dismantling.registry import select_variants
 from network_dismantling.utils.compare_originals import random_networks
@@ -83,6 +86,20 @@ def test_lowest_eigenvalue(num_nodes):
 
     assert lowest_eigenvalue(csr_array(ring + ring.T)) == pytest.approx(-2)
     assert lowest_eigenvalue(csr_array(np.ones((num_nodes,) * 2) - np.eye(num_nodes))) == pytest.approx(-1)
+
+
+@pytest.mark.parametrize("network", NETWORKS)
+def test_the_code_of_the_authors_gives_nearly_the_same_scores(network):
+    # Closer to the limit of sigma, it stops too early
+    for sigma in (0.1, 0.5):
+        result = run_program(
+            network=network.copy(), stop_condition=1, generator_args={"sigma": sigma}, logger=getLogger("dummy"),
+        )
+        scores = domirank_scores(network, sigma)
+        # Node, score
+        removed, approximate = np.array([removal[1:3] for removal in result["removals"]]).T
+
+        assert approximate == pytest.approx(scores[removed.astype(int)], abs=1e-3 * np.abs(scores).max())
 
 
 def test_without_edges():

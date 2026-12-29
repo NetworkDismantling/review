@@ -57,6 +57,19 @@ def test_differences_are_found(compare, output, monkeypatch):
     assert row["first_difference"] != ""
 
 
+def test_differences_from_an_approximate_program(compare, output, monkeypatch, caplog):
+    def another(generator_args, **kwargs):
+        return original.collective_influence(generator_args={**generator_args, "l": 0}, **kwargs)
+
+    monkeypatch.setitem(original.ORIGINALS, "CollectiveInfluence", another)
+    monkeypatch.setattr(original, "APPROXIMATE", {"CollectiveInfluence": "it stops early"}, raising=False)
+    outcomes = compare()
+
+    assert outcomes["approximate"] > 0
+    assert set(outcomes) <= {"approximate", "identical"}
+    assert "it stops early" in caplog.text
+
+
 def test_failures_are_not_successes(compare, monkeypatch):
     def broken(**kwargs):
         raise RuntimeError

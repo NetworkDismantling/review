@@ -129,6 +129,8 @@ remove the same nodes, in the same order:
 ndbench compare -m MyMethod --random 100 -l dataset/test_review --max-nodes 5000 -o comparisons.csv
 ```
 
+If the program only gives an approximate solution, `APPROXIMATE` in the same file says why the nodes may be different.
+
 ## In a repository of your own
 
 A method can stay in its own package, with its license and dependencies. Once it is installed in the same environment, it is found like

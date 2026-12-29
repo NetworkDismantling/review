@@ -1,0 +1,17 @@
+domirank.py is the code of the authors of DomiRank, not modified:
+
+  Title:    DomiRank Centrality
+  Creator:  Marcus Engsig, Technology Innovation Institute
+  Source:   https://doi.org/10.5281/zenodo.8369910 (file domirank.zip, 2023-09-22)
+  License:  Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+            The text is in the LICENSE file of this folder. It has a disclaimer of warranties.
+
+It is the code of the paper:
+
+  Engsig, M., Tejedor, A., Moreno, Y., Foufoula-Georgiou, E., Kasmi, C.: DomiRank Centrality reveals structural
+  fragility of complex networks via node dominance. Nature Communications 15, 56 (2024).
+  https://doi.org/10.1038/s41467-023-44257-0
+
+The example (main.py), the read-me and the list of the requirements of the archive are not included. The other files of
+this folder were written for this package, and have its license. So does the method in the parent folder, that was written
+from the formula of the paper.

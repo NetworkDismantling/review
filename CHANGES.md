@@ -104,6 +104,11 @@ Some results of this version are different, for the reasons given below for each
   in the order of the scores computed once on the whole network.
 - Its parameter `sigma` is the competition between the nodes, as a fraction of the highest one for which the scores exist. As its
   authors do, 100 values are tried on each network, and the result is the best of them. `domirank:sigma=0.5` runs only one.
+- The scores are the exact solution of the equation of the paper. The program of the authors, that is in `original/` for `ndbench compare`,
+  follows the dynamics for a limited number of steps, with single precision numbers. The best results are nearly the same: on the 46
+  networks of the review with up to 60,000 nodes and a threshold of 0.1, the lowest AUC differs by less than 0.5%, and the lowest
+  number of removals by less than 1.4%. With the same `sigma` some nodes are often swapped, and over 0.9 the program may be far from the
+  solution, since it stops too early.
 
 ## Generalized Network Dismantling
 

@@ -120,10 +120,12 @@ core is in its `python_interface.py`.
 The algorithms were written again as modules, and the previous programs are in `<method>/original/`, only used by `ndbench compare`.
 A port is accepted if it removes the same nodes in the same order, on random and on real networks: random networks have many equal
 scores, that show differences in how ties are broken. The known differences are in the [changes](../CHANGES.md).
+A program that only approximates its solution is listed in `APPROXIMATE`, in `original/__init__.py`: it is DomiRank, where the exact
+solution is as easy to compute, and does not depend on when the program stops. The scores are compared in its tests.
 
-The programs are compiled with their Makefile when they are compared, except that of Network Entanglement, which is in Python. Each
-function in `original/__init__.py` writes the network to a temporary file, runs the program with `LogPipe` for its output, and reads
-the nodes, or their scores.
+The programs are compiled with their Makefile when they are compared, except those of Network Entanglement and DomiRank, which are
+in Python. The one of DomiRank is called directly. For the others, each function in `original/__init__.py` writes the network to a
+temporary file, runs the program with `LogPipe` for its output, and reads the nodes, or their scores.
 
 ## Environments
 

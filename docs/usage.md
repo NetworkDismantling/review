@@ -311,3 +311,7 @@ ndbench compare -m CollectiveInfluence GND --random 100 -l dataset/test_review -
 ```
 
 The exit code is 1 if any comparison finds a difference or fails.
+
+DomiRank is the exception: the program of its authors stops before the exact solution, that `ndbench` computes, and nodes with close
+scores may be swapped. These differences are reported as `approximate`, with a warning, and do not change the exit code. See the
+[changes](../CHANGES.md#domirank) for how large they are.

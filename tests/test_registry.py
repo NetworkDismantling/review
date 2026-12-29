@@ -9,6 +9,7 @@ from graph_tool import Graph
 from network_dismantling import registry
 from network_dismantling._sorters import dismantling_method, reinsertion_method
 from network_dismantling.common.cli_arguments import parse_variants, with_available_packages
+from network_dismantling.common.dataset_providers import load_network
 from network_dismantling.common.static_dismantlers import lcc_threshold_dismantler, threshold_dismantler
 from network_dismantling.common.storage.run_frame import read_run_frame
 from network_dismantling.common.storage.run_store import RunStore
@@ -444,6 +445,11 @@ class TestBestOfAGrid:
         Graph([(i, i + 1) for i in range(8)], directed=False).save(str(path))
 
         return path
+
+    def test_the_function_can_be_called_without_a_logger(self, tuned, path):
+        run = tuned.function(network=load_network(path), stop_condition=3, generator_args={"model": "good"})
+
+        assert run["rem_num"] == 2
 
     def test_the_method_is_one_variant_and_all_the_candidates_are_run(self, tuned, put_back_last):
         [best] = select_variants("tuned")

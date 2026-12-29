@@ -204,16 +204,8 @@ def dismantler_wrapper(
         ):
             generator_args = kwargs.pop("generator_args", {})
 
-            logger: logging.Logger
-
-            try:
-                logger = kwargs.get("logger")
-
-                generator_args.setdefault("logger", logger)
-            except KeyError:
-                logger = generator_args.get("logger",
-                                            logging.getLogger("dummy")
-                                            )
+            logger = kwargs.get("logger") or generator_args.get("logger") or logging.getLogger("dummy")
+            generator_args.setdefault("logger", logger)
             logger.debug(f"Passing kwargs to dismantler: {kwargs}")
 
             generator_args["sorting_function"] = function

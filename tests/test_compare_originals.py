@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 from subprocess import TimeoutExpired
 
+import pandas as pd
 import pytest
 
 from network_dismantling.CI import original
@@ -17,6 +18,7 @@ from network_dismantling.utils.compare_originals import (
     first_difference,
     main,
     random_networks,
+    summarize,
 )
 
 pytestmark = pytest.mark.skipif(None in (shutil.which("make"), shutil.which("gcc")), reason="it must be compiled")
@@ -121,6 +123,18 @@ def test_the_command_fails_if_there_is_a_difference(output, monkeypatch):
 ])
 def test_first_difference(first, second, expected):
     assert first_difference(first, second) == expected
+
+
+def test_summary():
+    comparisons = pd.DataFrame([
+        ("b", "identical", 10), ("a", "different", 20), ("b", "timeout", 90), ("b", "identical", 30),
+        ("c", "timeout", 90),
+    ], columns=["variant", "outcome", "num_nodes"])
+
+    assert summarize(comparisons).to_dict("list") == {
+        "variant": ["b", "a", "c"], "identical": [2, 0, 0], "different": [0, 1, 0], "timeout": [1, 0, 1],
+        "max_nodes": [30, 20, 0],
+    }
 
 
 def test_the_random_networks_are_always_the_same():

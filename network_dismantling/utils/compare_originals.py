@@ -7,10 +7,10 @@ The code of the authors is in the ``original`` sub-package of each method, whose
 function for each method. It has the same arguments, plus ``timeout``. ``APPROXIMATE``, if any, says why the
 removals of some of them may be different.
 
-There is a row for each comparison in the output file, written as soon as it is available. The exit code
-is 1 if any comparison finds a difference or fails. Those that reach the time limit are reported, but
-they say nothing about the result. Neither do the differences from a program that only gives an approximate
-solution: a warning says which.
+There is a row for each comparison in the output file, written as soon as it is available. At the end, a table
+says how many comparisons of each method had each outcome. The exit code is 1 if any comparison finds a
+difference or fails. Those that reach the time limit are reported, but they say nothing about the result.
+Neither do the differences from a program that only gives an approximate solution: a warning says which.
 """
 import csv
 import logging
@@ -24,6 +24,7 @@ from types import ModuleType
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
+import pandas as pd
 from graph_tool import Graph, seed_rng
 from graph_tool.generation import circular_graph, lattice, price_network
 
@@ -234,6 +235,23 @@ def compare_grid(
     return outcomes
 
 
+def summarize(comparisons: pd.DataFrame) -> pd.DataFrame:
+    """Return a row for each variant: how many comparisons had each outcome, and the size of the largest network.
+
+    Only the networks where the original program ended count for the size.
+
+    Args:
+        comparisons: The output file of :func:`compare_grid`, or more of them together.
+    """
+    outcomes = [IDENTICAL, APPROXIMATE, DIFFERENT, TIMEOUT, FAILED]
+    table = pd.crosstab(comparisons["variant"], comparisons["outcome"]).reindex(columns=outcomes, fill_value=0)
+    table = table.loc[comparisons["variant"].unique(), table.any()]
+    ended = comparisons[~comparisons["outcome"].isin([TIMEOUT, FAILED])]
+    table["max_nodes"] = ended.groupby("variant")["num_nodes"].max().reindex(table.index, fill_value=0)
+
+    return table.rename_axis(columns=None).reset_index()
+
+
 def _all_networks(num_random: int, paths: Iterable[Path], max_nodes: Optional[int]) -> Iterator[Tuple[str, Graph]]:
     yield from random_networks(num_random)
     # From the smallest file
@@ -270,6 +288,8 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     except (FileExistsError, ValueError) as e:
         parser.error(str(e))
 
+    if outcomes:
+        print(summarize(pd.read_csv(args.output)).to_string(index=False))
     logger.info(f"Comparisons: {', '.join(f'{number} {outcome}' for outcome, number in outcomes.items())}")
     if outcomes[DIFFERENT] or outcomes[FAILED]:
         raise SystemExit(1)

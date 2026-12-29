@@ -110,10 +110,17 @@ def MSR(network: Graph,
     reached, often before breaking all the cycles: ``MS+smallest_component`` starts from fewer nodes, and is
     another method, that usually removes more nodes.
 
-    See `MS` for the arguments and the errors.
+    Args:
+        network: The network.
+        stop_condition: Target size of the LCC.
+        seed: Seed of the order in which the nodes exchange their messages.
+        logger: Logger instance.
 
     Returns:
         The scores of the vertices: the highest is removed first, 0 is not removed.
+
+    Raises:
+        RuntimeError: If the algorithm does not converge to a network without cycles.
     """
     removed = min_sum(network, stop_condition, seed)
     removed.sort()  # The nodes left are removed by index, and the ties are solved in the same way

@@ -101,6 +101,15 @@ def betweenness_centrality(network: Graph, **kwargs):
 )
 @dismantler_wrapper
 def random(network: Graph, seed: int, **kwargs):
+    """Remove the nodes in random order.
+
+    Args:
+        network: The network.
+        seed: Seed of the random order.
+
+    Returns:
+        The scores of the vertices: the highest is removed first.
+    """
     return get_random(network, seed)
 
 

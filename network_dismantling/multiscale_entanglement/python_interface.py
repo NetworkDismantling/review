@@ -55,4 +55,15 @@ def network_entanglement(network: Graph,
                          num_threads: int = 1,
                          logger: logging.Logger = logging.getLogger("dummy"),
                          **kwargs):
+    """Remove first the nodes with the highest entanglement, computed once on the whole network.
+
+    Args:
+        network: The network.
+        beta: Fraction that sets the time scale: it is left of the slowest exponential.
+        num_threads: Threads to use. The result does not depend on it.
+        logger: Logger instance.
+
+    Returns:
+        The scores of the vertices: the highest is removed first.
+    """
     return entanglement(network, beta, num_threads=num_threads, logger=logger)

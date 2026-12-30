@@ -107,6 +107,28 @@ removes the cycles first, and then breaks the trees.
 | `forest.hpp` | `tree_breaking_order`: how to break the trees that are left |
 | `python.hpp` | Helpers for the bindings |
 
+The headers say what each part does, the _.cpp_ with the same name how. To read them for the first time, this order needs nothing from
+the next steps:
+
+1. `graph.hpp`. Everything else receives a `Graph` and never changes it. Which nodes are removed is kept by who removes them.
+2. `components.hpp`, then `Components::remove` in `components.cpp`: the searches from the neighbors of the removed node advance together,
+   and the largest part is not visited. Most of the speed comes from here.
+3. `lcc_threshold_dismantler`, at the end of `dismantlers.cpp`, is the main loop: a queue chooses the node, `Components` removes it. The
+   queues are the classes above it.
+4. `bindings.cpp`: what Python sees. It only converts and checks the arguments.
+
+A method is easier to follow from Python, for example Collective Influence in [CI](../network_dismantling/CI):
+
+```
+python_interface.py                  to_core_graph(network): from graph-tool to Graph
+  native/module.cpp                  binding, releases the lock of Python (without_gil)
+    native/collective_influence.cpp  the algorithm, that uses GrowingComponents for its reinsertion
+  removal_scores                     from the order of the nodes to the scores that the dismantler needs
+```
+
+`tests/test_dismantlers.py` has the simplest implementation of the same rules, that computes all the components again after each removal.
+It is the reference when something is not clear.
+
 **The core does not know any method.** It only has what several methods use. The code of a method is in `<method>/native/`, compiled as
 `network_dismantling.<method>._native`. The root `CMakeLists.txt` finds these folders by itself.
 

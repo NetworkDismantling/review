@@ -61,11 +61,6 @@ jupyterlab = ">=4.7.0,<5"
 
 # Graph-tool (conda-only, reason we use Pixi!)
 graph-tool = ">=4.6,<5"
-libboost = ">=1.90.0,<2"
-libboost-devel = ">=1.90.0,<2"
-libboost-headers = ">=1.90.0,<2"
-libboost-python = ">=1.90.0,<2"
-libboost-python-devel = ">=1.90.0,<2"
 
 # Build tools
 cmake = ">=4.5.1,<5"
@@ -74,6 +69,9 @@ cxx-compiler = ">=1.11.0,<3"
 nanobind = ">=3.1.0,<4"
 ninja = ">=1.13.2,<2"
 scikit-build-core = ">=1.2.1,<2"
+
+# For the programs of the authors, in the `original` folders. Nothing else uses Boost
+libboost-devel = ">=1.90.0,<2"
 
 # Testing
 pytest = ">=9.2.0,<10"

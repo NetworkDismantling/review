@@ -32,7 +32,7 @@ def from_node_to_edge_heuristic(function: Callable, operator=np.add, ) -> Callab
         total_time = 0
 
         while True:
-            logger.debug(f"Computing the new predictions...")
+            logger.debug("Computing the new predictions...")
             start_time = time()
 
             node_values: np.ndarray = sorting_function(network, **kwargs)

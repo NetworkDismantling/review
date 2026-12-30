@@ -17,7 +17,8 @@ Some results of this version are different, for the reasons given below for each
 | `table_output_synth.py`, `table_output_lfr.py` | `ndbench table --layout synthetic`, `--layout lfr` |
 | `python network_dismantling/converter.py -i ... -ei el -eo gt` | `ndbench convert ... --from el --to gt` |
 
-- `ndbench methods` lists the methods, with their parameters, license and citation.
+- `ndbench methods` lists the methods, with their parameters, license and citation. The website of the documentation has a page for each
+  of them, see [CONTRIBUTING.md](CONTRIBUTING.md#before-opening-a-pull-request).
 - Runs can be made in parallel (`--jobs`), with a time limit (`--timeout`). A run that crashes or takes too long does not stop
   the others. Ctrl-C stops them at once, and the same command makes those left.
 - Each run uses one thread, unless `--threads` says otherwise. The number of threads changes the rounding: with betweenness, and

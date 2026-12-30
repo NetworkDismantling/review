@@ -23,6 +23,7 @@ pixi run install-local          # Compile and install. Again after changes to C+
 pixi run test                   # All the tests. For some of them: pixi run python -m pytest tests/test_runner.py
 pixi run ndbench --help         # run, methods, plot, table, convert, import, compare
 pixi run ndbench compare -m GND --random 100 -o FILE.csv    # Same removals as the program of the authors?
+pixi run -e docs docs --serve   # The website of the documentation. Without --serve, only build it
 pixi run clean-build            # After an upgrade of the environment. Then install again
 ```
 
@@ -44,6 +45,7 @@ Add `-e gdl` after `run` for PyTorch (GDM and CoreGDM), also for the tests.
 | `network_dismantling/utils/` | Commands that nothing else imports |
 | `src/core/` | C++ library shared by the methods |
 | `examples/external_method/` | Template of a method in another repository |
+| `website/` | It makes a website of the documentation, with a page for each method |
 | `dataset/`, `results/` | Networks. Results, ignored by git |
 
 ## Rules
@@ -89,4 +91,5 @@ Repository:
 ## Documentation
 
 Update it in the same change: `README.md` (installation and first use), `docs/` (the rest), `CHANGES.md` (what users must know, results
-above all). Do not repeat the same content in two files: link it. Here there is only what every session needs.
+above all). Do not repeat the same content in two files: link it. A new file is added to `PAGES` in `website/build.py`. Here there is only
+what every session needs.

@@ -1,9 +1,10 @@
 # ============================================================================
 # Network Dismantling Framework - Pixi Configuration
 # ============================================================================
-# Two environments:
+# Three environments:
 #   default   every method that does not need deep learning
 #   gdl       default + PyTorch and PyTorch Geometric, for GDM and CoreGDM
+#   docs      default + what builds the website of the documentation
 #
 # Setup (add `-e gdl` to both commands for the second one):
 #   1. pixi install
@@ -109,8 +110,21 @@ pytorch_geometric = ">=2.8.1,<3"
 [feature.gdl.target."linux-64-cuda*".dependencies]
 pytorch-gpu = "*"
 
+# ============================================================================
+# Website of the documentation
+# ============================================================================
+
+[feature.docs.dependencies]
+# The versions before 1.0 may change the pages: update it on purpose
+zensical = "0.1.7.*"
+mkdocstrings-python = ">=2.0.10,<3"
+
+[feature.docs.tasks]
+docs = { cmd = "python website/build.py", description = "Build the website. With --serve, also show it" }
+
 [environments]
 gdl = ["gdl"]
+docs = ["docs"]
 
 # ============================================================================
 # Tasks

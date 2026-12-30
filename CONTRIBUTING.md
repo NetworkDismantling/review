@@ -44,7 +44,8 @@ change the framework itself, read its [architecture](docs/architecture.md) first
 * Run the tests with `pixi run test`, and add those for what you changed. For GDM and CoreGDM, also `pixi run -e gdl test`.
 * If the change affects the nodes removed by a method, say it and explain why. `ndbench compare` runs a method and the code of its authors
   on the same networks.
-* Update the documentation, and [CHANGES.md](CHANGES.md) if users must know.
+* Update the documentation, and [CHANGES.md](CHANGES.md) if users must know. To see it as a website: `pixi run -e docs install-local` once, then
+  `pixi run -e docs docs --serve`.
 
 If you use a coding agent, its instructions are in [AGENTS.md](AGENTS.md). You are responsible for what it writes: review it, and make
 sure that every number and citation is real.

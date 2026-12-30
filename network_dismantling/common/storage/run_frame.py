@@ -24,6 +24,7 @@ _FRAME_COLUMNS = [
     "prediction_time",
     "dismantle_time",
     "threshold",
+    "network_hash",
 ]
 
 
@@ -60,7 +61,7 @@ def _read_runs(paths: List[Union[str, Path]]) -> pd.DataFrame:
     """Read all the runs, with the names of the method (``heuristic``) and of the candidate of its grid."""
     computed = {"heuristic", "removals", "static", "average_dmg"}
     columns = [name for name in _FRAME_COLUMNS if name not in computed]
-    columns += ["run_id", "network_hash", "method", "parameters", "reinsertion", "seed"]
+    columns += ["run_id", "method", "parameters", "reinsertion", "seed"]
 
     frames = []
     for path in paths:
@@ -136,7 +137,7 @@ def read_candidates(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> pd.D
     """
     df = _read_runs(_as_list(paths))
 
-    return df[[name for name in [*_FRAME_COLUMNS, "candidate", "parameters", "network_hash", "seed", "run_id"]
+    return df[[name for name in [*_FRAME_COLUMNS, "candidate", "parameters", "seed", "run_id"]
                if name in df.columns]]
 
 
@@ -177,6 +178,20 @@ def check_threshold(df: pd.DataFrame) -> None:
     if len(thresholds) > 1:
         raise ValueError(f"The runs have different thresholds ({', '.join(map(str, thresholds))}). "
                          f"Choose one, e.g. with the query 'threshold == {thresholds[0]}'")
+
+
+def check_networks(df: pd.DataFrame) -> None:
+    """Check that the runs on each network are on the same version of it.
+
+    Raises:
+        ValueError: If two networks have the same name but different edges, e.g. because one has self-loops.
+    """
+    versions = df.groupby("network")["network_hash"].unique()
+    versions = versions[versions.map(len) > 1]
+    if len(versions) > 0:
+        raise ValueError(f"The runs on {', '.join(versions.index)} are on networks with the same name but different "
+                         f"edges, e.g. with and without self-loops. Keep their results in different directories, or "
+                         f"exclude some with the query, e.g. \"network_hash != '{versions.iloc[0][0]}'\"")
 
 
 def _read_removals(paths: Iterable[Union[str, Path]], run_ids: pd.Series) -> List[List[dict]]:

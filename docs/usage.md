@@ -133,6 +133,10 @@ ndbench run -m GND -l my_networks/gt
 
 `ndbench convert --help` lists the formats. Directions and weights are ignored.
 
+Self-loops and parallel edges are ignored too, when a network is loaded: they do not change which nodes are connected, but they would
+count in the degree and in most of the scores. The files are not modified. Results on a network with them and on the same network
+without them are not compared.
+
 The results identify the nodes with the vertex property `static_id`. If the file does not have it, it is the index of the
 vertex.
 

@@ -36,6 +36,17 @@ Some results of this version are different, for the reasons given below for each
   the methods with them. See the [usage](docs/usage.md#the-best-results-known).
 - Messages are written to the standard error, so that the output of a command can be saved.
 
+## Networks
+
+- **Self-loops and parallel edges are ignored when a network is loaded.** They do not matter for the connected components, but before
+  they counted in the degree and in most of the scores. Results change on the networks that have them: of the 70 of the review, 17
+  have self-loops, and none has parallel edges. They are advogato, arenas-meta, cfinder-google, cit-HepPh, citeseer,
+  dblp-cite, econ-wm1, email-EuAll, linux, maayan-foodweb, maayan-Stelzl, maayan-vidal, moreno_propro, power-eris1176, route-views,
+  slashdot-threads and web-NotreDame.
+- Runs on the same network with and without them have different IDs, so nothing that is already stored is mistaken for a new run.
+  `ndbench table` and `ndbench plot` refuse to compare them. `ndbench import` keeps the old results as made on the network with its
+  self-loops.
+
 ## Pixi Environment Overhaul
 
 ### Environments

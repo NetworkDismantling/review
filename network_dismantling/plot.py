@@ -38,7 +38,7 @@ from network_dismantling.common.cli_arguments import (
     positive_int,
     setup_logging,
 )
-from network_dismantling.common.storage.run_frame import check_threshold, read_run_frame
+from network_dismantling.common.storage.run_frame import check_networks, check_threshold, read_run_frame
 from network_dismantling.networks import domain_of, review_networks  # noqa: F401 - used by the queries
 from network_dismantling.plot_theme import DEFAULT_PALETTE, PALETTES, plot_style
 from network_dismantling.registry import MethodVariant, find_variant
@@ -102,7 +102,7 @@ def select_runs(df: pd.DataFrame, query: Optional[str]) -> pd.DataFrame:
         query: Which runs, see :meth:`pandas.DataFrame.query`. By default, all.
 
     Raises:
-        ValueError: If the query is not valid, or the runs have different thresholds, or there are none.
+        ValueError: If the query is not valid, or the runs cannot be compared, or there are none.
     """
     df = df.assign(domain=df["network"].map(domain_of))
     if query is not None:
@@ -113,6 +113,7 @@ def select_runs(df: pd.DataFrame, query: Optional[str]) -> pd.DataFrame:
     if df.empty:
         raise ValueError("No results match the query")
     check_threshold(df)
+    check_networks(df)
 
     return df
 

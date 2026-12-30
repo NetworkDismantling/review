@@ -46,3 +46,18 @@ def test_compressed_networks_are_loaded(folder):
     networks = [load_network(path, logging.getLogger("test")) for path in find_networks([folder, folder / "nested"])]
 
     assert [network.num_edges() for network in networks] == [2, 2, 2]
+
+
+@pytest.mark.parametrize("directed", [False, True])
+def test_self_loops_and_parallel_edges_are_ignored(tmp_path, directed):
+    edges = [(0, 0), (0, 1), (1, 0), (1, 2), (2, 2), (2, 2), (3, 4), (1, 2)]
+    network = Graph(edges, directed=directed)
+    network.vertex_properties["static_id"] = network.new_vertex_property("int", vals=[9, 8, 7, 6, 5])
+    network.save(str(tmp_path / "network.gt"))
+
+    simple = load_network(tmp_path / "network.gt")
+
+    assert sorted(map(sorted, simple.get_edges().tolist())) == [[0, 1], [1, 2], [3, 4]]
+    assert sorted(simple.edge_index[edge] for edge in simple.edges()) == [0, 1, 2]
+    assert simple.vertex_properties["static_id"].a.tolist() == [9, 8, 7, 6, 5]
+    assert load_network(tmp_path / "network.gt", simplify=False).num_edges() == len(edges)

@@ -345,6 +345,19 @@ class TestPlot:
         with pytest.raises(ValueError, match="threshold"):
             select_runs(read_run_frame(results), None)
 
+    def test_results_on_different_versions_of_a_network_are_not_compared(self, networks, results):
+        run(networks, results, "-m", "degree")
+        network = load_graph(str(networks / "star.gt"))
+        network.remove_edge(next(network.edges()))
+        network.save(str(networks / "star.gt"))
+        run(networks, results, "-m", "degree")
+        df = read_run_frame(results)
+
+        with pytest.raises(ValueError, match="star.*network_hash != "):
+            select_runs(df, None)
+        old_hash = df.loc[df["network"] == "star", "network_hash"].iloc[0]
+        assert not select_runs(df, f"network_hash != '{old_hash}'").empty
+
     def test_the_best_runs_are_the_first(self):
         df = pd.DataFrame({"network": "a", "heuristic": ["x", "y", "y"], "r_auc": [2, 3, 1], "rem_num": 1})
 

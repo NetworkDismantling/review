@@ -371,7 +371,9 @@ class Importer:
         self._load_network = lru_cache(maxsize=NETWORKS_IN_MEMORY)(self._load_network)
 
     def _load_network(self, path: Path) -> LoadedNetwork:
-        graph = load_network(path, logger=self.logger)
+        # As the previous versions did. A network with self-loops is then another one, so its old runs are not mistaken
+        # for those made without them
+        graph = load_network(path, logger=self.logger, simplify=False)
         static_id = graph.vertex_properties["static_id"].a.tolist()
 
         return LoadedNetwork(graph, network_hash(graph), {node_id: vertex for vertex, node_id in enumerate(static_id)})

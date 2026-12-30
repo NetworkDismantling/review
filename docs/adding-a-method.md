@@ -13,8 +13,7 @@ import numpy as np
 from graph_tool import Graph
 from graph_tool.clustering import local_clustering
 
-from network_dismantling import dismantler_wrapper
-from network_dismantling._sorters import dismantling_method
+from network_dismantling import dismantler_wrapper, dismantling_method
 from network_dismantling.registry import Parameter
 
 

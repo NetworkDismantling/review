@@ -21,6 +21,7 @@ import pkgutil
 from importlib.metadata import entry_points
 from pathlib import Path
 
+from network_dismantling._sorters import dismantling_method, reinsertion_method
 from network_dismantling.common.dismantlers import dismantler_wrapper
 from network_dismantling.registry import (
     DismantlingMethod,
@@ -38,8 +39,10 @@ __all__ = [
     "ReinsertionMethod",
     "Variant",
     "dismantler_wrapper",
+    "dismantling_method",
     "dismantling_methods",
     "named_variants",
+    "reinsertion_method",
     "reinsertion_methods",
     "unavailable_modules",
 ]

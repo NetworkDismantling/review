@@ -19,7 +19,7 @@ Some results of this version are different, for the reasons given below for each
 
 - `ndbench methods` lists the methods, with their parameters, license and citation.
 - Runs can be made in parallel (`--jobs`), with a time limit (`--timeout`). A run that crashes or takes too long does not stop
-  the others.
+  the others. Ctrl-C stops them at once, and the same command makes those left.
 - Each run uses one thread, unless `--threads` says otherwise. The number of threads changes the rounding: with betweenness, and
   before also with Vertex Entanglement, some of the nodes removed could depend on the number of processors.
 - Compressed networks (e.g. `.gt.xz`) are read directly.

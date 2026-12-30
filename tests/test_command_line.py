@@ -1,6 +1,7 @@
 """The commands of ndbench: what they check, what they write and when they fail."""
 import json
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -11,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from graph_tool import Graph, load_graph
-from graph_tool.generation import circular_graph
+from graph_tool.generation import circular_graph, price_network
 from matplotlib.axes import Axes
 
 from network_dismantling.cli import COMMANDS, main
@@ -118,23 +119,59 @@ class TestRun:
         assert message in capsys.readouterr().err
         assert not results.exists()
 
+    def test_a_dry_run_continues_after_a_broken_file(self, networks, results, capsys):
+        (networks / "broken.gt").write_text("not a network")
 
-    def test_interrupted_runs_leave_no_processes_behind(self, networks, results):
-        circular_graph(3000).save(str(networks / "ring.gt"))
-        # Minutes, while the other one is immediate
-        process = subprocess.Popen(
-            [sys.executable, "-m", "network_dismantling", "run", "-l", str(networks), "-F", "ring", "-j", "2",
-             "-o", str(results), "-m", "EGND:runs=1000000", "degree"],
+        with pytest.raises(SystemExit, match="1"):
+            run(networks, results, "-m", "degree", "--dry-run")
+        assert capsys.readouterr().out.splitlines() == ["to run\tpath\tdegree", "to run\tstar\tdegree"]
+
+    def test_the_output_is_checked_before_starting(self, networks, tmp_path):
+        (tmp_path / "file").touch()  # Nothing can be created in it, even by the administrator
+
+        with patch("network_dismantling.dismantler.run_grid") as run_grid, pytest.raises(SystemExit, match="1"):
+            run(networks, tmp_path / "file" / "runs", "-m", "degree")
+        run_grid.assert_not_called()
+
+    @staticmethod
+    def start(networks, results, *arguments):
+        """Start the command as from a shell, in a session of its own."""
+        return subprocess.Popen(
+            [sys.executable, "-m", "network_dismantling", "run", "-l", str(networks), "-o", str(results), *arguments],
             stderr=subprocess.PIPE, text=True, start_new_session=True,
         )
+
+    @pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
+    def test_interrupted_runs_leave_no_processes_behind(self, networks, results, stop):
+        circular_graph(3000).save(str(networks / "ring.gt"))
+        # Minutes, while the other one is immediate
+        process = self.start(networks, results, "-F", "ring", "-j", "2", "-m", "EGND:runs=1000000", "degree")
         while not RunStore(results).completed_run_ids():
             assert process.poll() is None
             time.sleep(0.1)
-        process.terminate()
+        process.send_signal(stop)
 
         # The other processes have the same standard error: if one were alive, this would wait for it
-        assert "Interrupted" in process.communicate(timeout=30)[1]
-        assert process.returncode == 130
+        messages = process.communicate(timeout=30)[1]
+        if stop != signal.SIGKILL:  # It cannot be handled
+            assert "Interrupted" in messages
+            assert process.returncode == 130
+
+    def test_a_compiled_function_can_be_interrupted(self, networks, results):
+        price_network(100_000, m=8, directed=False).save(str(networks / "large.gt"))
+        # Minutes, in only one call
+        process = self.start(networks, results, "-F", "large", "-m", "CollectiveInfluence:l=3")
+        for line in process.stderr:
+            if "large: started" in line:
+                break
+        time.sleep(5)
+        process.send_signal(signal.SIGINT)
+
+        try:
+            assert "Interrupted" in process.communicate(timeout=20)[1]
+            assert process.returncode == 130
+        finally:
+            process.kill()
 
 
 class TestMethods:

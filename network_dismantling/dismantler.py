@@ -31,6 +31,7 @@ import argparse
 import logging
 import signal
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import Iterable, List, Optional, Sequence
 
 from network_dismantling.common.cli_arguments import (
@@ -72,11 +73,21 @@ def print_runs(
         threshold: float,
         stores: Iterable[RunStore],
         max_nodes: Optional[int] = None,
-) -> None:
-    """Print a line for each run of a grid, that says if it is already stored."""
+) -> List[Path]:
+    """Print a line for each run of a grid, that says if it is already stored.
+
+    Returns:
+        The networks that cannot be read.
+    """
+    unreadable = []
     stored_ids = set().union(*(store.completed_run_ids() for store in stores))
     for path in network_paths:
-        network = read_network_file(path)
+        try:
+            network = read_network_file(path)
+        except Exception as e:  # As when they are run: the other networks are not affected
+            logger.error(f"{path} cannot be read: {e}")
+            unreadable.append(path)
+            continue
         if max_nodes is not None and network.num_nodes > max_nodes:
             continue
         for variant in variants:
@@ -84,6 +95,28 @@ def print_runs(
                 continue
             state = "stored" if network.run_id(variant, threshold) in stored_ids else "to run"
             print(f"{state}\t{network.name}\t{variant.short_key}")
+
+    return unreadable
+
+
+def _check_output(store: RunStore) -> None:
+    """Exit if the results cannot be written: otherwise it would be found out at the end of the first run."""
+    try:
+        store.path.mkdir(parents=True, exist_ok=True)
+        with TemporaryFile(dir=store.path):
+            pass
+    except OSError as e:
+        logger.error(f"The results cannot be written in {store.path}: {e}")
+        raise SystemExit(1) from None
+
+
+def _stop_on_signals() -> None:
+    """Handle the other requests to stop as Ctrl-C. By default, the other processes would be left behind."""
+    # From a cluster that stops the job
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # From a terminal that is closed, unless the command was started with nohup
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, signal.default_int_handler)
 
 
 def _parse_arguments(argv: Optional[Sequence[str]], prog: Optional[str]) -> argparse.Namespace:
@@ -133,13 +166,14 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
     output_store = RunStore(args.output)
     input_stores = [RunStore(path) for path in args.input]
     if args.dry_run:
-        print_runs(args.networks, variants, args.threshold, [output_store, *input_stores], args.max_nodes)
+        if print_runs(args.networks, variants, args.threshold, [output_store, *input_stores], args.max_nodes):
+            raise SystemExit(1)
         return
 
+    _check_output(output_store)
     log_citations(variants)
     logger.info(f"Running {len(variants)} variants on {len(args.networks)} networks. Results in {output_store.path}")
-    # As Ctrl-C, e.g. when a cluster stops the job. By default, the other processes would be left behind
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    _stop_on_signals()
     try:
         failures = run_grid(
             args.networks,
@@ -151,6 +185,7 @@ def main(argv: Optional[Sequence[str]] = None, prog: Optional[str] = None) -> No
             num_threads=args.threads,
             timeout=args.timeout,
             max_nodes=args.max_nodes,
+            separate_processes=True,
         )
     except KeyboardInterrupt:
         logger.error("Interrupted. The runs that ended are stored: use the same command to make the others")

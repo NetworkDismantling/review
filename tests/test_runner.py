@@ -125,6 +125,19 @@ def test_a_storage_failure_stops_everything(network_path, store):
             run_grid([network_path], [method], threshold=0.1, output_store=store)
 
 
+def test_files_that_cannot_be_merged_do_not_stop_anything(network_path, store):
+    """To merge them only makes reading faster."""
+    run_grid([network_path], [make_method("first", [])], threshold=0.1, output_store=store)
+    [damaged] = store.path.glob("*.parquet")
+    damaged.write_bytes(damaged.read_bytes()[:100])
+
+    with patch("network_dismantling.runner.MIN_PARTS_TO_COMPACT", 1):
+        methods = [make_method("second", []), make_method("third", [])]
+        assert run_grid([network_path], methods, threshold=0.1, output_store=store) == []
+
+    assert len(store.completed_run_ids()) == 2
+
+
 def test_methods_do_not_share_their_arguments(network_path, store):
     calls = []
     methods = [make_method("first", calls), make_method("second", calls)]

@@ -20,7 +20,9 @@
 The unit of work is a run, i.e. a variant on a network. One process, the one that calls :func:`run_grid`,
 decides what to run and is the only one that writes the results. The runs are made by other processes, so
 that the methods need to know nothing about parallelism: if one crashes, or takes too long, only that run is
-lost. With one job and no time limit there are no other processes, which is easier to debug.
+lost. From Python, with one job and no time limit there are no other processes, which is easier to debug. The
+command line always uses them: a signal, e.g. Ctrl-C, is only handled when a compiled function returns, that may take
+hours.
 
 A run that depends on another one, e.g. a reinsertion, starts when that one ends and receives its removals.
 
@@ -31,12 +33,15 @@ the same score.
 """
 import logging
 import multiprocessing
+import os
+import threading
 from collections import defaultdict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from logging.handlers import QueueHandler, QueueListener
+from multiprocessing.managers import SyncManager
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
@@ -56,7 +61,7 @@ from network_dismantling.common.storage.run_identity import (
     make_run_id,
     network_hash,
 )
-from network_dismantling.common.storage.run_store import RunStore
+from network_dismantling.common.storage.run_store import CorruptPartError, RunStore
 from network_dismantling.registry import MethodVariant, find_variant
 
 _logger = logging.getLogger(__name__)
@@ -263,22 +268,38 @@ class _ForwardingHandler(logging.Handler):
         logging.getLogger(record.name).handle(record)
 
 
+def _end_with_the_parent() -> None:
+    """End this process as soon as the one that started it does, even if it was killed."""
+    parent = multiprocessing.parent_process()
+
+    def wait_for_it() -> None:
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=wait_for_it, daemon=True).start()
+
+
 def _initialize_worker(log_queue, level: int) -> None:
+    _end_with_the_parent()
     # Without a formatter: the main process has its own
     logging.getLogger().addHandler(QueueHandler(log_queue))
     logging.getLogger("network_dismantling").setLevel(level)
 
 
 @contextmanager
-def _open_executor(jobs: int, timeout: Optional[float]) -> Iterator[Union[_SameProcess, _Workers]]:
-    if jobs == 1 and timeout is None:
+def _open_executor(
+        jobs: int, timeout: Optional[float], separate_processes: bool = False,
+) -> Iterator[Union[_SameProcess, _Workers]]:
+    if jobs == 1 and timeout is None and not separate_processes:
         yield _SameProcess()
         return
 
     # Not "fork": it copies the locks of the threads of the libraries, which may then wait forever
     context = multiprocessing.get_context("spawn")
     # The queue is in a process of its own, because a worker may be killed while it writes in it
-    with context.Manager() as manager:
+    manager = SyncManager(ctx=context)
+    manager.start(_end_with_the_parent)
+    with manager:
         log_queue = manager.Queue()
         pool = Deadpool(
             max_workers=jobs,
@@ -459,7 +480,7 @@ class _Grid:
         self._pending_ids.remove(run.run_id)
         self._num_stored += 1
         if self._num_stored % MIN_PARTS_TO_COMPACT == 0:
-            self._output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
+            _compact(self._output_store)
         self._progress.update()
         _logger.info(f"{run}: rem_num {record['rem_num']}, r_auc {record['r_auc']:.6g}")
 
@@ -478,6 +499,14 @@ class _Grid:
         self._progress.update()
         for waiting in self._waiting.pop(run.run_id, []):
             self._fail(waiting, f"it needs {run.variant.short_key}, which failed")
+
+
+def _compact(store: RunStore) -> None:
+    """Merge the files of a store, if they are many. It only makes reading faster, so a failure is not an error."""
+    try:
+        store.compact(min_parts=MIN_PARTS_TO_COMPACT)
+    except (CorruptPartError, OSError) as e:
+        _logger.warning(f"The files of {store.path} cannot be merged. They are all still there: {e}")
 
 
 def _was_stopped(error: BaseException) -> bool:
@@ -503,6 +532,7 @@ def run_grid(
         num_threads: int = 1,
         timeout: Optional[float] = None,
         max_nodes: Optional[int] = None,
+        separate_processes: bool = False,
 ) -> List[Failure]:
     """Run every variant on every network and store each result as soon as it is available.
 
@@ -515,10 +545,11 @@ def run_grid(
         threshold: Target size of the LCC, as a fraction of the network size.
         output_store: Where the results are stored.
         input_stores: Other stores with runs that should not be repeated.
-        jobs: Number of runs to make at the same time, each in a process of its own.
+        jobs: Number of runs to make at the same time. If they are more than one, each is in a process of its own.
         num_threads: Threads that each run can use.
         timeout: Time limit for each run, in seconds. It includes the time to load the network.
         max_nodes: Skip the networks with more nodes.
+        separate_processes: Use another process also with one job and no time limit.
 
     Returns:
         The runs that failed. The others are not affected.
@@ -532,11 +563,11 @@ def run_grid(
 
     with (
         tqdm(total=len(network_paths) * len(variants), desc="Runs", unit="run") as progress,
-        _open_executor(jobs, timeout) as executor,
+        _open_executor(jobs, timeout, separate_processes) as executor,
     ):
         grid = _Grid(variants, threshold, output_store, input_stores, max_nodes, executor, jobs, num_threads, progress)
         grid.run(network_paths)
-        output_store.compact(min_parts=MIN_PARTS_TO_COMPACT)
+        _compact(output_store)
 
     return grid.failures
 

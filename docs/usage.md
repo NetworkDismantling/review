@@ -54,7 +54,8 @@ ndbench run -m all -l dataset/test_review --max-nodes 5000 -j 8 --timeout 3600
   number of threads: some methods, e.g. betweenness, may then swap nodes with nearly the same score.
   Use the same value for all the results that you compare.
 
-A process that crashes, e.g. because it runs out of memory, only fails its own run. The times stored with the results are affected
+A process that crashes, e.g. because it runs out of memory, only fails its own run. Ctrl-C stops all of them at once: the runs that
+ended are stored, and the same command makes the others. The times stored with the results are affected
 by the other runs: use one job to measure them.
 
 ## Choosing the methods
@@ -300,7 +301,7 @@ from network_dismantling.common.storage.run_store import RunStore
 from network_dismantling.registry import select_variants
 from network_dismantling.runner import run_grid, with_dependencies
 
-if __name__ == "__main__":  # Needed with more than one job
+if __name__ == "__main__":  # Needed with other processes, that import this file again
     failures = run_grid(
         network_paths=find_networks([Path("dataset/test_review")], ["corruption"]),
         variants=with_dependencies(select_variants("GNDR")),
@@ -309,6 +310,9 @@ if __name__ == "__main__":  # Needed with more than one job
         jobs=2,
     )
 ```
+
+With `jobs=1` the runs are made in the same process, where a debugger can follow them. A compiled function cannot be interrupted there:
+`separate_processes=True` does as the command line, that always uses other processes.
 
 ## Results of the previous versions
 

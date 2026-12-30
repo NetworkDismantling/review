@@ -46,10 +46,13 @@ Two rules keep the comparison fair:
 
 ## Running
 
-`run_grid` is the only process that decides what to run and writes the results. With more than one job, or with a time limit, the runs
-are made by worker processes ([Deadpool](https://github.com/cjrh/deadpool)):
+`run_grid` is the only process that decides what to run and writes the results. The runs of `ndbench run` are made by worker
+processes ([Deadpool](https://github.com/cjrh/deadpool)):
 
 - Processes and not threads: a method that crashes does not stop the others, and one that takes too long can be stopped.
+- Also with one job: Python handles a signal, e.g. Ctrl-C, only when a compiled function returns. The main process has none to wait for.
+- They end with the main process, even if it is killed.
+- From Python, with one job and no time limit there are none, unless `separate_processes` is set. It is easier to debug.
 - They are started with `spawn`. A copy made with `fork` would inherit the locks of the threads, and does not work with CUDA.
 - A worker receives the name of the variant and the path of the network. It checks that the file has not changed.
 - One thread for each run by default. The number of threads changes the rounding, hence the order of the nodes with nearly the same

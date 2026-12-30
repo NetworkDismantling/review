@@ -40,6 +40,8 @@ def _scale_variants(scale: str, symbol: str, beta: float) -> list[Variant]:
 @dismantling_method(
     name="Network Entanglement",
     short_name="NE",
+    description=("Remove first the nodes with the highest entanglement, computed once: how much the spectral entropy "
+                 "of the network changes if the node is detached."),
     # Its logarithm is used: 0 is not valid
     parameters={"beta": Parameter([beta_small, beta_mid, beta_large], minimum=sys.float_info.min, maximum=1)},
     variants=[

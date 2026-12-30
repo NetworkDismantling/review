@@ -12,6 +12,8 @@ from network_dismantling.vertex_entanglement.entanglement import vertex_entangle
 @dismantling_method(
     name="Vertex Entanglement",
     short_name=r"$\mathrm{VE}$",
+    description=("Remove first the nodes with the lowest entanglement, computed once: the change of the spectral "
+                 "entropy of the network if the node and its neighbors blend."),
     variants=[
         Variant(
             "vertex_entanglement_reinsertion",

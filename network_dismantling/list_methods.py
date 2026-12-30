@@ -20,6 +20,7 @@
 Every method can be followed by a reinsertion, e.g. GND+smallest_component. If no value of a parameter is
 chosen, all the default ones are run.
 """
+import math
 import textwrap
 from typing import Iterable, List, Optional, Sequence
 
@@ -31,7 +32,8 @@ _MAX_VALUES = 8
 _INDENT = "    "
 
 
-def _join(values: Iterable) -> str:
+def join_values(values: Iterable) -> str:
+    """Return the first values, and how many they are if there are others."""
     texts = [str(value).lower() if isinstance(value, bool) else str(value) for value in values]
     if len(texts) > _MAX_VALUES:
         texts = [*texts[:_MAX_VALUES], f"... ({len(texts)} values)"]
@@ -39,18 +41,32 @@ def _join(values: Iterable) -> str:
     return ", ".join(texts)
 
 
-def describe_parameter(name: str, parameter: Parameter) -> str:
-    """Return the default values of a parameter, its type and the accepted values."""
+def _limit(value: int | float, inside: str, excluded: str) -> str:
+    """Describe a limit. The closest number to an integer means that the integer itself is not accepted."""
+    if isinstance(value, float) and value != round(value) and math.isclose(value, round(value), abs_tol=1e-15):
+        return f"{excluded} {round(value)}"
+
+    return f"{inside} {value}"
+
+
+def accepted_values(parameter: Parameter) -> List[str]:
+    """Describe the limits of the values of a parameter, those that it has."""
     accepted = []
     if parameter.choices is not None and parameter.choices != parameter.values:
-        accepted.append(f"one of: {_join(parameter.choices)}")
+        accepted.append(f"one of: {join_values(parameter.choices)}")
     if parameter.minimum is not None:
-        accepted.append(f"from {parameter.minimum}")
+        accepted.append(_limit(parameter.minimum, "from", "over"))
     if parameter.maximum is not None:
-        accepted.append(f"to {parameter.maximum}")
-    details = f"{parameter.type.__name__} {' '.join(accepted)}".strip()
+        accepted.append(_limit(parameter.maximum, "to", "under"))
 
-    return f"{name} = {_join(parameter.values)}  ({details})"
+    return accepted
+
+
+def describe_parameter(name: str, parameter: Parameter) -> str:
+    """Return the default values of a parameter, its type and the accepted values."""
+    details = " ".join([parameter.type.__name__, *accepted_values(parameter)])
+
+    return f"{name} = {join_values(parameter.values)}  ({details})"
 
 
 def _summary(method: DismantlingMethod | ReinsertionMethod) -> List[str]:

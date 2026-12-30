@@ -66,6 +66,8 @@ def min_sum(network: Graph, max_component_size: int, seed: int) -> np.ndarray:
 @dismantling_method(
     name="Min-Sum",
     short_name="MS",
+    description=("Find a small set of nodes that breaks all the cycles, by passing messages between neighbors. Then "
+                 "break the trees that are left."),
     source=SOURCE,
     parameters=PARAMETERS,
 )
@@ -94,6 +96,8 @@ def MS(network: Graph, stop_condition: int, seed: int, **kwargs) -> np.ndarray:
 @dismantling_method(
     name="Min-Sum + Reinsertion",
     short_name="MS +R",
+    description=("Min-Sum, followed by the reinsertion of its authors: it starts from all the nodes that Min-Sum "
+                 "chooses."),
     source=SOURCE,
     parameters=PARAMETERS,
     includes_reinsertion=True,

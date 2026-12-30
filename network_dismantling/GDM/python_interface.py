@@ -69,6 +69,8 @@ def model_predictor(network: Graph, sorting_function, **kwargs) -> Tuple[np.ndar
 @dismantling_method(
     name="Graph Dismantling Machine",
     short_name="GDM",
+    description=("A graph neural network gives a score to the nodes, once. It was trained on small networks, whose "
+                 "optimal dismantling is known."),
     plot_color="#3080bd",
     source="https://github.com/NetworkScienceLab/GDM/",
     variants=[

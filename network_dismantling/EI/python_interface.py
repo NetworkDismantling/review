@@ -17,6 +17,8 @@ DEFAULT_SEED = 5489
 @dismantling_method(
     name="Explosive Immunization",
     short_name="EI",
+    description=("Start with all the nodes removed, and put back one at a time those that make the components grow "
+                 "the least. The removals are in the opposite order."),
     source="https://github.com/pclus/explosive-immunization/",
     parameters={
         "sigma": Parameter([1, 2], choices=[1, 2]),

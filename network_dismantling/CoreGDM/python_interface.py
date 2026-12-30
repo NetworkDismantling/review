@@ -29,6 +29,8 @@ from network_dismantling.common.static_dismantlers import two_core_threshold_dis
 @dismantling_method(
     name="CoreGDM",
     short_name="CoreGDM",
+    description=("The models of the Graph Dismantling Machine score the nodes of the 2-core. The trees that are left "
+                 "are then broken."),
     source="https://github.com/NetworkScienceLab/CoreGDM/",
     # In the paper the reinsertion is part of the method
     reinsertion=model_reinsertion,

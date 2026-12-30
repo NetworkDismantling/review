@@ -14,6 +14,8 @@ from network_dismantling.greedy_reinsertion import ReinsertionCriterion, greedy_
 @dismantling_method(
     name="CoreHD",
     short_name="CoreHD",
+    description=("Remove the node with the highest degree in the 2-core, computed again after each removal, until "
+                 "there are no more cycles. Then break the trees that are left."),
     source="https://doi.org/10.1038/srep37954",
     includes_reinsertion=True,
 )

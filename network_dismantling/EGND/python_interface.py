@@ -16,6 +16,8 @@ from network_dismantling.registry import Parameter
 @dismantling_method(
     name="Ensemble Generalized Network Dismantling",
     short_name="EGND",
+    description=("Run Generalized Network Dismantling from many random initial vectors, and keep the shortest "
+                 "sequence of removals."),
     source="https://github.com/renxiaolong/2019-Ensemble-approach-for-generalized-network-dismantling",
     parameters={
         "runs": Parameter([1000], minimum=1),

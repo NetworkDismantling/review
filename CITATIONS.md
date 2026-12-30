@@ -74,11 +74,11 @@ See the [Datasets](dataset/README.md) section for more information.
 - [Network Entanglement (NE)](#network-entanglement-ne)
 - [Vertex Entanglement (VE)](#vertex-entanglement-ve)
 - [Node heuristics](#node-heuristics)
-  - [Degree and random order](#degree-and-random-order)
-  - [Betweenness centrality](#betweenness-centrality)
-  - [Eigenvector centrality](#eigenvector-centrality)
-  - [PageRank](#pagerank)
-  - [Dynamic heuristics](#dynamic-heuristics)
+    - [Degree and random order](#degree-and-random-order)
+    - [Betweenness centrality](#betweenness-centrality)
+    - [Eigenvector centrality](#eigenvector-centrality)
+    - [PageRank](#pagerank)
+    - [Dynamic heuristics](#dynamic-heuristics)
 - [Reinsertion](#reinsertion)
 
 

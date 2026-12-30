@@ -16,6 +16,8 @@ AUTHORS_SEED = 5489
 @dismantling_method(
     name="Generalized Network Dismantling",
     short_name="GND",
+    description=("Split the largest component in two with an approximate spectral method, remove the nodes that "
+                 "connect the two parts, and repeat."),
     source="https://github.com/renxiaolong/Generalized-Network-Dismantling",
     parameters={"seed": Parameter([AUTHORS_SEED], minimum=0, maximum=2 ** 32 - 1)},
     variants=[

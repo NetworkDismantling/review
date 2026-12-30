@@ -14,6 +14,8 @@ from network_dismantling.registry import Parameter, Variant
 @dismantling_method(
     name="Collective Influence",
     short_name="CI",
+    description=("Remove the node with the highest collective influence, computed again after each removal: its "
+                 "degree minus one, times the sum of the same quantity over the nodes at distance l."),
     source="https://github.com/makselab/Collective-Influence",
     includes_reinsertion=True,
     parameters={"l": Parameter([1, 2, 3], minimum=0)},

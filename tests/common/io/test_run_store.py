@@ -6,6 +6,7 @@ import threading
 import time
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
@@ -192,6 +193,35 @@ def test_corrupt_part_is_reported_and_isolated(tmp_path):
 
     assert store.completed_run_ids() == {run_id}
     assert damaged.exists()
+
+
+def test_part_with_damaged_content_is_reported_and_isolated(tmp_path):
+    """Its metadata are at the end of the file, and can still be read."""
+    store = RunStore(tmp_path)
+    store.append([make_run(0)])
+    [damaged] = tmp_path.glob("*.parquet")
+    [run_id] = store.append([make_run(1)])
+    content = damaged.read_bytes()
+    column = pq.ParquetFile(damaged).metadata.row_group(0).column(0)
+    start, size = column.dictionary_page_offset, column.total_compressed_size
+    damaged.write_bytes(content[:start] + b"\xff" * size + content[start + size:])
+
+    with pytest.raises(CorruptPartError, match=damaged.name):
+        store.read()
+
+    assert store.completed_run_ids() == {run_id}
+    assert store.read(skip_corrupt=True)["run_id"].tolist() == [run_id]
+    with pytest.raises(CorruptPartError):
+        store.compact()
+    assert len(list(tmp_path.iterdir())) == 3  # The two parts and the lock
+
+
+def test_a_wrong_filter_is_not_a_damaged_part(tmp_path):
+    store = RunStore(tmp_path)
+    store.append([make_run()])
+
+    with pytest.raises(pa.ArrowInvalid, match="missing"):
+        store.read(filter=pc.field("missing") == 1, skip_corrupt=True)
 
 
 def test_failed_write_leaves_no_trace(tmp_path, monkeypatch):

@@ -101,6 +101,21 @@ def _sync(path: Path) -> None:
         os.close(descriptor)
 
 
+def _read_part(part: Path, columns: Optional[Sequence[str]] = None) -> pa.Table:
+    """Read a part, all its columns by default.
+
+    Raises:
+        CorruptPartError: If it is unreadable.
+        FileNotFoundError: If it does not exist, e.g. because it was compacted.
+    """
+    try:
+        return pq.read_table(part, columns=columns, schema=RUN_SCHEMA)
+    except FileNotFoundError:
+        raise
+    except (pa.ArrowException, OSError) as e:
+        raise CorruptPartError(f"{part} is unreadable: {e}") from e
+
+
 def _merge_small_tables(tables: Iterable[pa.Table], target_size: int = 64 * 1024 ** 2) -> Iterator[pa.Table]:
     """Concatenate the tables up to about *target_size* bytes in memory.
 
@@ -223,8 +238,7 @@ class RunStore:
             compacted_parts = self._list_parts(_COMPACTED_PREFIX)
             try:
                 parts, _ = self._scan_parts(skip_corrupt=skip_corrupt)
-                dataset = ds.dataset([str(part) for part in parts], schema=RUN_SCHEMA, format="parquet")
-                table = dataset.to_table(columns=columns, filter=filter)
+                table = self._read_parts(parts, columns, filter, skip_corrupt)
             except FileNotFoundError:
                 logger.debug(f"Some parts of {self.path} were compacted while reading, trying again")
                 continue
@@ -233,6 +247,35 @@ class RunStore:
                 return table.to_pandas()
 
         raise RuntimeError(f"The parts of {self.path} keep changing")
+
+    @staticmethod
+    def _read_parts(
+            parts: Iterable[Path], columns: Sequence[str], filter: Optional[pc.Expression], skip_corrupt: bool,
+    ) -> pa.Table:
+        def read(paths: Iterable[Path]) -> pa.Table:
+            dataset = ds.dataset([str(path) for path in paths], schema=RUN_SCHEMA, format="parquet")
+            return dataset.to_table(columns=columns, filter=filter)
+
+        try:
+            return read(parts)
+        except FileNotFoundError:
+            raise
+        except (pa.ArrowException, OSError):
+            # The content of a part may be damaged even if its metadata are not. The error does not say which one
+            readable = []
+            for part in parts:
+                try:
+                    _read_part(part, columns)
+                except CorruptPartError as e:
+                    if not skip_corrupt:
+                        raise
+                    logger.error(f"Ignoring a part: {e}")
+                else:
+                    readable.append(part)
+            if len(readable) == len(parts):
+                raise  # They are not the reason, e.g. the filter is not valid
+
+        return read(readable)
 
     def completed_run_ids(self) -> Set[str]:
         """Return the IDs of the stored runs. Unreadable parts are ignored, so their runs are redone."""
@@ -265,7 +308,7 @@ class RunStore:
 
             merged = 0
             for group in self._group_parts(live_parts, target_size):
-                tables = (pq.read_table(part, schema=RUN_SCHEMA) for part in group)
+                tables = (_read_part(part) for part in group)
                 self._publish(tables, _COMPACTED_PREFIX, replaces=[part.name for part in group])
                 self._delete(group)
                 merged += len(group)
